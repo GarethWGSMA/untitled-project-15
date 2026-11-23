@@ -46,6 +46,45 @@ def test_judge_error_keeps_rules_result():
     assert "unavailable" in rep["ai_decisions"][0]["outcome"] and rep["totals"]["applied"] == 0
 
 
+# ---- diagrams: the AI only picks a target section; diagrams.py still copies the parts -------------
+from tests.test_diagrams import IMG_REL, cr_docx, drawing_run, new_para_with, picture, target_docx, PNG1  # noqa: E402
+import io  # noqa: E402
+import zipfile  # noqa: E402
+
+D_CR = cr_docx(new_para_with(drawing_run(picture("rId5")) + run("Figure 1: Introduction overview")),
+               parts={"word/media/image1.png": PNG1}, rels=[("rId5", IMG_REL, "media/image1.png")])
+
+
+def _dmerge(judge):
+    out, rep = dm.merge(target_docx(), [("CR.docx", D_CR)], True, judge)
+    return zipfile.ZipFile(io.BytesIO(out)), rep
+
+
+def test_unplaceable_diagram_without_judge_is_reported_not_placed():
+    z, rep = _dmerge(None)
+    assert "word/media/cr1_image1.png" not in z.namelist() and rep["ai_decisions"] == []
+
+
+def test_judge_places_diagram_and_diagrams_py_copies_it_byte_for_byte():
+    seen = []
+
+    def j(case):
+        seen.append(case)
+        return {"choice": "A", "reasoning": "fits the Introduction", "model": "m"}
+    z, rep = _dmerge(j)
+    assert seen and seen[0]["kind"] == "diagram_placement"
+    assert all(set(o) <= {"id", "section", "sentence"} for o in seen[0]["options"])
+    rec = rep["ai_decisions"][0]
+    assert rec["kind"] == "diagram placement" and rec["outcome"].startswith("Accepted")
+    assert z.read("word/media/cr1_image1.png") == PNG1
+
+
+def test_invalid_diagram_choice_is_rejected_and_nothing_is_copied():
+    z, rep = _dmerge(lambda case: {"choice": "Q", "reasoning": "x", "model": "m"})
+    assert rep["ai_decisions"][0]["outcome"].startswith("Rejected")
+    assert "word/media/cr1_image1.png" not in z.namelist()
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

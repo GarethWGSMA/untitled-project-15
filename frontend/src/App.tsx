@@ -56,7 +56,7 @@ type NotVerbatim = { type: 'insertion' | 'deletion'; author: string; text: strin
 type ToolFact = { cr: string; kind: string; detail: string };
 type DiagramItem = { cr: string; type: string; recognised: boolean; where: string; parts: string[]; status: string; review: boolean; notes: string[] };
 type AiDecision = {
-  cr: string; question: string; cr_section: string; cr_sentence: string;
+  cr: string; kind?: string; question: string; cr_section: string; cr_sentence: string;
   changes: { kind: string; text: string }[];
   options: { id: string; section: string; sentence: string }[];
   choice: string | null; reasoning: string; model: string; outcome: string;
@@ -597,14 +597,14 @@ export default function App() {
                     {report.ai_decisions!.map((a, i) => (
                       <div key={i} className="space-y-2 rounded-lg border border-border p-4 text-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium">{a.cr}</span>
+                          <span className="font-medium">{a.cr}{a.kind ? ` · ${a.kind}` : ''}</span>
                           <Badge variant={a.choice && a.choice !== 'NONE' && a.outcome.startsWith('Accepted') ? 'default' : 'outline'}>
                             AI chose {a.choice ?? 'nothing valid'}
                           </Badge>
                         </div>
                         <p className="text-muted-foreground">{a.question}</p>
                         <div>
-                          <p className="text-xs font-medium uppercase text-muted-foreground">What it read from the CR</p>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">What it read from the CR{a.kind === 'diagram placement' ? ' (it cannot see the diagram, only these details)' : ''}</p>
                           <p className="break-words">Section: {a.cr_section || '(none)'}</p>
                           <p className="break-words">“{a.cr_sentence}”</p>
                           {a.changes.map((c, j) => (

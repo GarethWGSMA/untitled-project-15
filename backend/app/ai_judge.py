@@ -39,13 +39,32 @@ Options:
 Reply with JSON only, no markdown: {{"choice": "<one of {ids}>", "reasoning": "<one or two sentences>"}}"""
 
 
+_PROMPT_DIAGRAM = """You help merge tracked changes from a change request (CR) into a target specification.
+The CR adds a diagram and the rules engine could not work out where it belongs in the target.
+You cannot see the diagram; use only the details below. Choose exactly one option id from the list.
+Do NOT write or suggest any document text, and do not describe or redraw the diagram.
+Choose NONE unless one target section is clearly where this diagram belongs.
+
+CR file: {cr}
+CR section heading near the diagram: {heading}
+Text around the diagram in the CR (caption or neighbouring sentence):
+\"\"\"{sentence}\"\"\"
+Diagram details:
+{changes}
+
+Options (the diagram would be inserted at the end of that target section):
+{options}
+
+Reply with JSON only, no markdown: {{"choice": "<one of {ids}>", "reasoning": "<one or two sentences>"}}"""
+
+
 def judge(case: dict) -> dict:
     """Return {"choice", "reasoning", "model"} or {"error": "..."}. Never raises."""
     options = case["options"]
     ids = [o["id"] for o in options] + ["NONE"]
     lines = [f'{o["id"]}: section “{o["section"]}” — “{o["sentence"]}”' for o in options]
-    lines.append("NONE: none of the candidates is the paragraph this edit belongs to")
-    prompt = _PROMPT.format(
+    lines.append("NONE: none of the candidates is the right place" if case.get("kind") == "diagram_placement" else "NONE: none of the candidates is the paragraph this edit belongs to")
+    prompt = (_PROMPT_DIAGRAM if case.get("kind") == "diagram_placement" else _PROMPT).format(
         cr=case["cr"], heading=case["cr_section"] or "(none)", sentence=case["cr_sentence"],
         changes="\n".join(f'- {c["kind"]}: “{c["text"]}”' for c in case["changes"]) or "- (none)",
         options="\n".join(lines), ids=" | ".join(ids),

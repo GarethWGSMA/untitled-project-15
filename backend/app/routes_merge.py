@@ -36,9 +36,9 @@ def _changes_csv(report: dict) -> str:
 def _ai_csv(report: dict) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["CR file", "CR section", "CR sentence", "Tracked changes", "Options offered", "AI choice", "AI reasoning", "Outcome", "Model"])
+    w.writerow(["Kind", "CR file", "CR section", "CR sentence", "Tracked changes", "Options offered", "AI choice", "AI reasoning", "Outcome", "Model"])
     for d in report.get("ai_decisions", []):
-        w.writerow([d["cr"], d["cr_section"], d["cr_sentence"],
+        w.writerow([d.get("kind", "paragraph match"), d["cr"], d["cr_section"], d["cr_sentence"],
                     " | ".join(f'{c["kind"]}: {c["text"]}' for c in d["changes"]),
                     " | ".join(f'{o["id"]}: [{o["section"]}] {o["sentence"]}' for o in d["options"]),
                     d["choice"] or "", d["reasoning"], d["outcome"], d["model"]])

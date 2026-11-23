@@ -1500,6 +1500,52 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
 
 
 
+    def _ai_place_diagram(g, name: str, cr_head: str) -> tuple[int, str] | None:
+        """A new diagram the rules cannot place: ask the judge which target SECTION it belongs to. The answer must be
+        one of the sections offered; diagrams.py still does the copying."""
+        if judge is None or len(ai_decisions) >= 40:
+            return None
+        drawing = next((r_ for k_, el_ in g if k_ == "p" for r_ in el_.iter(q("r")) if diagrams.is_drawing_run(r_)), None)
+        if drawing is None:
+            return None
+        label, _ = diagrams.classify(drawing)
+        dp_ = next(drawing.iter(f"{{{diagrams.WP_NS}}}docPr"), None)
+        alt = " ".join(x for x in ((dp_.get("descr") or "") if dp_ is not None else "", (dp_.get("name") or "") if dp_ is not None else "") if x).strip()
+        around = _preview(" ".join(_visible_text(el_) for k_, el_ in g if k_ == "p").strip(), 200)
+        key_s = _norm(f"{cr_head} {around}")
+        scored = sorted(((difflib.SequenceMatcher(None, key_s, h_.text, autojunk=False).ratio(), h_) for h_ in theads if h_.text), key=lambda x: -x[0])
+        cands = [h_ for r_, h_ in scored[:3] if r_ >= 0.2]
+        if not cands:
+            return None
+        options, ends = [], {}
+        for k_, h_ in enumerate(cands):
+            end_ = _section_end(theads, h_, len(tparas)) - 1
+            last_txt = next((ttext[j_].replace(OPAQUE, "") for j_ in range(end_, h_.idx, -1) if ttext[j_].strip()), "")
+            options.append({"id": "ABC"[k_], "section": _preview(_visible_text(tparas[h_.idx]), 90), "sentence": _preview(last_txt, 160)})
+            ends[options[-1]["id"]] = end_
+        details = [{"kind": "diagram type", "text": label}] + ([{"kind": "alt text / name", "text": alt}] if alt else [])
+        ans = judge({"kind": "diagram_placement", "cr": name, "cr_section": cr_head, "cr_sentence": around,
+                     "changes": details, "options": options}) or {"error": "no answer"}
+        choice = ans.get("choice", "")
+        rec = {"cr": name, "kind": "diagram placement", "question": "Which target section does this diagram belong in?",
+               "cr_section": cr_head, "cr_sentence": around, "changes": details,
+               "options": options + [{"id": "NONE", "section": "", "sentence": "None of the candidates"}],
+               "choice": choice or None, "reasoning": ans.get("reasoning", ""), "model": ans.get("model", ""), "outcome": ""}
+        pick = None
+        if ans.get("error"):
+            rec["outcome"] = f"AI unavailable ({ans['error']}); the diagram was not placed."
+        elif choice in ends:
+            pick = ends[choice]
+            rec["outcome"] = "Accepted: the rules engine inserted the diagram at the end of that section; diagrams.py copied it unchanged from the CR."
+        elif choice == "NONE":
+            rec["outcome"] = "No section chosen; the diagram was not placed."
+        else:
+            rec["choice"] = None
+            rec["outcome"] = f"Rejected: “{choice}” is not one of the offered options; the diagram was not placed."
+        ai_decisions.append(rec)
+        dec(name, "ai", _preview(around) or label, "AI chose " + (choice or "nothing"), rec["outcome"])
+        return (pick, f"AI-assisted choice: end of section “{next(o['section'] for o in options if o['id'] == choice)}”") if pick is not None else None
+
     def _match_in_section(otext: str, deleted: list[str], cr_head: str) -> int | None:
         """Fallback: find the paragraph inside the target section named by the CR's nearest heading."""
         if not cr_head.strip():
@@ -1568,6 +1614,10 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
             after, method = cursor_at_start, "CR neighbour"
         elif head_el is not None and number:
             after, method = by_numbering()          # fallback: no neighbouring paragraph matches
+        if after is None:
+            ai_pl = _ai_place_diagram(g, cr_name, cr_heading)
+            if ai_pl is not None:
+                after, method = ai_pl
         if after is None:
             why = ("No neighbouring paragraph in the CR matches the target and the section number "
                    "could not be placed." if head_el is not None else

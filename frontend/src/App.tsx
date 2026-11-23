@@ -55,7 +55,14 @@ type Decision = { cr: string; kind: string; subject: string; decision: string; r
 type NotVerbatim = { type: 'insertion' | 'deletion'; author: string; text: string; where: string };
 type ToolFact = { cr: string; kind: string; detail: string };
 type DiagramItem = { cr: string; type: string; recognised: boolean; where: string; parts: string[]; status: string; review: boolean; notes: string[] };
+type AiDecision = {
+  cr: string; question: string; cr_section: string; cr_sentence: string;
+  changes: { kind: string; text: string }[];
+  options: { id: string; section: string; sentence: string }[];
+  choice: string | null; reasoning: string; model: string; outcome: string;
+};
 type Report = {
+  ai_decisions?: AiDecision[];
   engine?: { version: string; loaded_at: string };
   diagrams: DiagramItem[];
   decisions: Decision[];
@@ -566,6 +573,65 @@ export default function App() {
                     </div>
                   ))}
                 </CardContent>
+              </Card>
+            )}
+
+            {report.applied_to_draft && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <FileText className="h-5 w-5 text-primary" /> AI decisions
+                  </CardTitle>
+                  <CardDescription>
+                    The AI only picks one option from a list the tool built. It writes no text; the draft is still produced by the rules.
+                    {' '}{(report.ai_decisions ?? []).length === 0 ? 'The AI was not needed for this merge.' : `${report.ai_decisions!.length} recorded.`}
+                  </CardDescription>
+                </CardHeader>
+                {(report.ai_decisions ?? []).length > 0 && (
+                  <CardContent className="space-y-3">
+                    {report.job_id && (
+                      <Button variant="outline" size="sm" onClick={() => (window.location.href = `/api/merge/${report.job_id}/ai-decisions.csv`)}>
+                        <Download className="h-4 w-4" /> Download AI decisions (CSV)
+                      </Button>
+                    )}
+                    {report.ai_decisions!.map((a, i) => (
+                      <div key={i} className="space-y-2 rounded-lg border border-border p-4 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium">{a.cr}</span>
+                          <Badge variant={a.choice && a.choice !== 'NONE' && a.outcome.startsWith('Accepted') ? 'default' : 'outline'}>
+                            AI chose {a.choice ?? 'nothing valid'}
+                          </Badge>
+                        </div>
+                        <p className="text-muted-foreground">{a.question}</p>
+                        <div>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">What it read from the CR</p>
+                          <p className="break-words">Section: {a.cr_section || '(none)'}</p>
+                          <p className="break-words">“{a.cr_sentence}”</p>
+                          {a.changes.map((c, j) => (
+                            <p key={j} className="break-words text-muted-foreground">{c.kind}: “{c.text}”</p>
+                          ))}
+                        </div>
+                        <div>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">Options it was given</p>
+                          <ul className="space-y-1">
+                            {a.options.map((o) => (
+                              <li key={o.id} className={`rounded-md p-2 break-words ${o.id === a.choice ? 'bg-primary/10' : 'bg-muted/50'}`}>
+                                <span className="font-medium">{o.id}</span>
+                                {o.section && <span className="text-muted-foreground"> · {o.section}</span>}
+                                <p>{o.sentence}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">Why</p>
+                          <p className="break-words">{a.reasoning || 'No reasoning returned.'}</p>
+                          <p className="mt-1 break-words text-muted-foreground">{a.outcome}{a.model ? ` (${a.model})` : ''}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                )}
               </Card>
             )}
 

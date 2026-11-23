@@ -1336,8 +1336,12 @@ def _map_edits(edits: list[Edit], cr_text: str, t_text: str) -> tuple[list[Edit]
     return ok, bad
 
 
-def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: bool = True) -> tuple[bytes, dict]:
-    """Return (merged docx bytes, report dict). With apply=False nothing is written (preview)."""
+def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: bool = True, judge=None) -> tuple[bytes, dict]:
+    """Return (merged docx bytes, report dict). With apply=False nothing is written (preview).
+
+    `judge` (optional) is called only when the rules cannot match a CR edit to a target paragraph. It gets a
+    case with a closed list of candidate paragraphs and answers with one option id (or NONE). Its answer is
+    validated here and recorded in report["ai_decisions"]; it never supplies any document text."""
     tz = zipfile.ZipFile(io.BytesIO(target_bytes))
     root = etree.fromstring(_read_member(tz, "word/document.xml"), _parser())
     ids = IdAlloc(root)
@@ -1394,6 +1398,63 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
     para_del: dict[int, tuple[str, str]] = {}
     reports: list[CRReport] = []
     conflicts: list[dict] = []
+    ai_decisions: list[dict] = []
+
+    def _heading_of(idx: int) -> str:
+        h_ = [x for x in theads if x.idx <= idx]
+        return _preview(_visible_text(tparas[h_[-1].idx]), 90) if h_ else ""
+
+    def _ai_pick(name: str, otext: str, segs, cr_head: str) -> int | None:
+        """Ask the judge which target paragraph an unmatched edit belongs to. Returns an index only if the
+        answer is one of the candidate ids the code offered; anything else is ignored and recorded."""
+        if judge is None or len(ai_decisions) >= 40:
+            return None
+        key_s = _norm(otext)
+        if not key_s:
+            return None
+        scored = []
+        for j_, t_ in enumerate(tnorm_full):
+            if not t_:
+                continue
+            sm_ = difflib.SequenceMatcher(None, key_s, t_, autojunk=False)
+            if sm_.real_quick_ratio() < 0.3 or sm_.quick_ratio() < 0.3:
+                continue
+            r_ = sm_.ratio()
+            if r_ >= 0.3:
+                scored.append((r_, j_))
+        scored.sort(reverse=True)
+        cands = [j_ for _, j_ in scored[:3]]
+        if not cands:
+            return None
+        labels = "ABC"
+        options = [{"id": labels[k], "section": _heading_of(j_), "sentence": ttext[j_].replace(OPAQUE, ""),
+                    "paragraph_index": j_} for k, j_ in enumerate(cands)]
+        changes = [{"kind": "insertion" if sg.kind == "ins" else "deletion", "text": sg.text.replace(OPAQUE, "")}
+                   for sg in segs if sg.kind != "plain"]
+        case = {"cr": name, "cr_section": cr_head, "cr_sentence": otext, "changes": changes,
+                "options": [{k_: v_ for k_, v_ in o.items() if k_ != "paragraph_index"} for o in options]}
+        ans = judge(case) or {"error": "no answer"}
+        choice = ans.get("choice", "")
+        allowed = {o["id"]: o["paragraph_index"] for o in options}
+        rec = {"cr": name, "question": "Which target paragraph does this edit belong to?",
+               "cr_section": cr_head, "cr_sentence": otext, "changes": changes,
+               "options": case["options"] + [{"id": "NONE", "section": "", "sentence": "None of the candidates"}],
+               "choice": choice or None, "reasoning": ans.get("reasoning", ""), "model": ans.get("model", ""),
+               "outcome": ""}
+        pick = None
+        if ans.get("error"):
+            rec["outcome"] = f"AI unavailable ({ans['error']}); the rules' result stands."
+        elif choice in allowed:
+            pick = allowed[choice]
+            rec["outcome"] = "Accepted: the edit was applied to that paragraph by the rules engine, using the CR's own tracked text."
+        elif choice == "NONE":
+            rec["outcome"] = "No candidate chosen; the rules' result stands."
+        else:
+            rec["choice"] = None
+            rec["outcome"] = f"Rejected: “{choice}” is not one of the offered options; the rules' result stands."
+        ai_decisions.append(rec)
+        dec(name, "ai", _preview(otext), "AI chose " + (choice or "nothing"), rec["outcome"])
+        return pick
 
 
 
@@ -1658,6 +1719,10 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                         best_r, similar = r_, j_
                 if best_r < 0.5:
                     similar = None
+            if m is None and (similar is not None or not group):
+                picked = _ai_pick(name, otext, segs, cr_heading)
+                if picked is not None:
+                    m, how, similar = picked, "AI-assisted choice among candidates", None
             if m is None and group and similar is None:
                 # Inside a new section and unlike anything in the target: it belongs to the new section.
                 if visible.strip():
@@ -2022,11 +2087,13 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "requests": [r.__dict__ for r in reports],
         "conflicts": conflicts,
+        "ai_decisions": ai_decisions,
         "totals": {
             "requests": len(reports),
             "applied": sum(r.applied for r in reports),
             "unapplied": sum(len(r.unapplied) for r in reports),
             "conflicts": len(conflicts),
+            "ai_decisions": len(ai_decisions),
         },
     }
     return buf.getvalue(), report

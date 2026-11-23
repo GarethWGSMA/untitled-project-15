@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import re
@@ -7,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
-from app import docx_merge
+from app import ai_judge, docx_merge
 
 router = APIRouter(prefix="/api")
 WORK = Path("/tmp/change-merger-ai")
@@ -32,6 +33,18 @@ def _changes_csv(report: dict) -> str:
     return buf.getvalue()
 
 
+def _ai_csv(report: dict) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["CR file", "CR section", "CR sentence", "Tracked changes", "Options offered", "AI choice", "AI reasoning", "Outcome", "Model"])
+    for d in report.get("ai_decisions", []):
+        w.writerow([d["cr"], d["cr_section"], d["cr_sentence"],
+                    " | ".join(f'{c["kind"]}: {c["text"]}' for c in d["changes"]),
+                    " | ".join(f'{o["id"]}: [{o["section"]}] {o["sentence"]}' for o in d["options"]),
+                    d["choice"] or "", d["reasoning"], d["outcome"], d["model"]])
+    return buf.getvalue()
+
+
 @router.post("/merge")
 async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(...), apply: bool = Form(True)):
     if not (target.filename or "").lower().endswith(".docx"):
@@ -46,7 +59,8 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
     if not crs:
         raise HTTPException(400, "No .docx change requests found in the zip")
     try:
-        merged, report = docx_merge.merge(tdata, crs, apply=apply)
+        merged, report = await asyncio.to_thread(
+            docx_merge.merge, tdata, crs, apply, ai_judge.judge if apply else None)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, f"Could not merge: {exc}")
 
@@ -61,6 +75,7 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
     (d / fname).write_bytes(merged)
     report["job_id"], report["filename"] = job, fname
     (d / "changes.csv").write_text(_changes_csv(report), encoding="utf-8-sig")
+    (d / "ai-decisions.csv").write_text(_ai_csv(report), encoding="utf-8-sig")
     return report
 
 
@@ -87,6 +102,17 @@ async def authors_csv(job_id: str):
     return Response(f.read_bytes(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="change-authors.csv"'})
 
+
+
+@router.get("/merge/{job_id}/ai-decisions.csv")
+async def ai_decisions_csv(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(404, "Not found")
+    f = WORK / job_id / "ai-decisions.csv"
+    if not f.exists():
+        raise HTTPException(404, "Not found")
+    return Response(f.read_bytes(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="ai-decisions.csv"'})
 
 
 @router.get("/version")

@@ -151,7 +151,7 @@ export default function App() {
           <Badge variant="secondary" className="gap-1.5">
             <FileText className="h-3 w-3" /> Change Merger AI
           </Badge>
-          <h1>Merge tracked changes into a new draft</h1>
+          <h1>This tool uses AI to merge CR's into a draft whre required</h1>
           <p className="max-w-2xl text-lg text-muted-foreground">
             Upload the target Word document and a zip of change requests. Each
             request's insertions and deletions are applied as tracked changes

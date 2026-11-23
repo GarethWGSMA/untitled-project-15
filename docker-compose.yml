@@ -1,0 +1,126 @@
+services:
+  frontend:
+    build: ./frontend
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      # Inherits from the orchestrator's env so Vite's allowedHosts knows
+      # which suffix to permit (the platform's preview domain, or
+      # `.localhost` in dev). Defaulted in compose so a workspace started
+      # by hand without the orchestrator still boots.
+      - PREVIEW_DOMAIN_SUFFIX=${PREVIEW_DOMAIN_SUFFIX:-localhost}
+    depends_on:
+      - backend
+    # Cap one app's resources so a runaway Vite HMR / build can't starve
+    # the host or the orchestrator. Reservations are the floor the
+    # scheduler tries to keep available; limits are the hard ceiling.
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 768M
+        reservations:
+          memory: 128M
+    networks:
+      default: {}
+      proxy:
+        aliases:
+          - ${PROJECT_ID:-app}
+
+  backend:
+    build: ./backend
+    volumes:
+      - ./backend/app:/app/app
+    # Make the docker host reachable as `host.docker.internal` on Linux
+    # (no-op on Docker Desktop where the alias is built-in). The backend
+    # uses this to reach the orchestrator's Anthropic proxy at
+    # `host.docker.internal:8001`, the port the orchestrator publishes
+    # on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - PROJECT_NAME=${PROJECT_ID:-app}
+      - MONGO_URL=mongodb://mongo:27017
+      - MONGO_DB=${MONGO_DB:-app}
+      # AI / LLM runtime. UT_API_KEY (further down) authenticates
+      # against the LLM gateway at UT_LLM_BASE_URL. NEVER expose
+      # a raw Anthropic key here — `claude_examples.get_client()`
+      # wires the Anthropic SDK to talk to the gateway using the UT
+      # bearer. AI_MODEL is just a model identifier, not a secret.
+      #
+      # `host.docker.internal:8001` is the port the orchestrator
+      # publishes on the host. Generated apps run in their own compose
+      # project with their own networks, so the in-network alias
+      # `orchestrator` from the App Builder stack is not reachable
+      # here — only the host bridge is.
+      - UT_LLM_BASE_URL=${UT_LLM_BASE_URL:-http://host.docker.internal:8001/api/llm/anthropic}
+      - AI_MODEL=${AI_MODEL:-claude-sonnet-4-6}
+      # Per-app API key + the platform API it talks to (api-key auth),
+      # both written into `.env` by the platform when it creates the app.
+      # Used by app.ut_usage to report prompt consumption against the key
+      # owner's quota. Distinct from `UNDERSTAND_APP_URL`, the cookie-auth
+      # API the orchestrator itself uses for login + apikey mint; the
+      # generated app never calls it. No default: without the platform's
+      # value the app fails clearly instead of calling another install.
+      - UT_API_KEY=${UT_API_KEY:-}
+      - UNDERSTAND_API_URL=${UNDERSTAND_API_URL:-}
+      # Required for the "Understand AI" model (UT v3 /chat). Empty
+      # when the user's account has no encryption activated; the
+      # user's encryption secret when /account reports
+      # `has_encryption=true`. The orchestrator writes the right
+      # value into `.env` at project-creation time.
+      - UT_ENCRYPTION_SECRET=${UT_ENCRYPTION_SECRET:-}
+    depends_on:
+      - mongo
+    # Backend stays on the PRIVATE `default` network only — it must NOT
+    # join the shared `proxy` network. Compose registers a service under
+    # its name (`backend`) as a DNS alias on every network it joins, so a
+    # backend on `proxy` would make ALL projects' backends answer to
+    # `backend` there — the frontend's Vite `/api` proxy could then
+    # resolve to another tenant's backend (cross-tenant data access).
+    # Nothing needs the backend on `proxy`: Traefik routes only to the
+    # frontend (`<project_id>:5173`), and the frontend reaches its own
+    # backend over `default`. The orchestrator Anthropic proxy is reached
+    # via the host bridge above, not docker DNS.
+    networks:
+      - default
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 1024M
+        reservations:
+          memory: 128M
+
+  mongo:
+    image: mongo:7
+    # Bind-mounted into the workspace rather than a Docker named volume,
+    # so the database lives next to the code and survives whatever the
+    # workspace survives. A named volume sits on the docker host's own
+    # disk: a host replacement can wipe it while the source code stays.
+    #
+    # Relative on purpose: the same line is correct on the platform, in
+    # local dev, and in an app the user downloads and runs on their own
+    # machine. The
+    # orchestrator creates this directory and chowns it to the `mongo` image's
+    # UID (999) before starting the app — a bind mount, unlike a named
+    # volume, does not inherit ownership from the image.
+    volumes:
+      - ./mongo-data:/data/db
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 768M
+        reservations:
+          memory: 128M
+
+volumes:
+  frontend-node-modules:
+
+networks:
+  default:
+  proxy:
+    external: true

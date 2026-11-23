@@ -1,0 +1,18 @@
+.env
+.appbuilder/
+# Builder-internal agent memory, not part of this app. Ignored so it never
+# reaches the user's GitHub repo, a signed release (`git archive HEAD`), or
+# the per-file diffs shown in chat.
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+node_modules
+dist
+__pycache__
+*.pyc
+.venv
+.vite
+# This app's MongoDB data files, bind-mounted from ./mongo-data. Never
+# belongs in the repo: it is binary WiredTiger state, it can be large, and
+# it holds whatever data the app's users have entered.
+mongo-data/

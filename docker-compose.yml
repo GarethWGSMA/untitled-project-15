@@ -55,8 +55,6 @@ services:
       # project with their own networks, so the in-network alias
       # `orchestrator` from the App Builder stack is not reachable
       # here — only the host bridge is.
-      - UT_LLM_BASE_URL=${UT_LLM_BASE_URL:-http://host.docker.internal:8001/api/llm/anthropic}
-      - AI_MODEL=${AI_MODEL:-claude-sonnet-4-6}
       # Per-app API key + the platform API it talks to (api-key auth),
       # both written into `.env` by the platform when it creates the app.
       # Used by app.ut_usage to report prompt consumption against the key
@@ -64,6 +62,8 @@ services:
       # API the orchestrator itself uses for login + apikey mint; the
       # generated app never calls it. No default: without the platform's
       # value the app fails clearly instead of calling another install.
+      - UT_LLM_BASE_URL=${UT_LLM_BASE_URL:-http://host.docker.internal:8001/api/llm/anthropic}
+      - AI_MODEL=${AI_MODEL:-claude-sonnet-4-6}
       - UT_API_KEY=${UT_API_KEY:-}
       - UNDERSTAND_API_URL=${UNDERSTAND_API_URL:-https://developer.understand.tech}
       # Required for the "Understand AI" model (UT v3 /chat). Empty

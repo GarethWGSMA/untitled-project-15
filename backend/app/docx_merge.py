@@ -1053,6 +1053,47 @@ def verify_draft(root, orig_ids: set, cr_corpora: dict[str, str], target_corpus:
             "checked_deletions": n_del, "verbatim_deletions": ok_del, "not_verbatim": bad}
 
 
+def _run_look(r: etree._Element) -> tuple[str, str]:
+    """Direct (font, size) set on a run: ('', '') when it inherits both from its paragraph style."""
+    rpr = r.find(q("rPr"))
+    if rpr is None:
+        return "", ""
+    f = rpr.find(q("rFonts"))
+    sz = rpr.find(q("sz"))
+    return (f.get(q("ascii"), "") if f is not None else ""), (sz.get(q("val"), "") if sz is not None else "")
+
+
+def target_looks(root) -> tuple[set[str], set[str]]:
+    """Fonts and sizes the target sets directly on its runs (read before any edit is made)."""
+    fonts, sizes = set(), set()
+    for r in root.iter(q("r")):
+        f, z = _run_look(r)
+        if f:
+            fonts.add(f)
+        if z:
+            sizes.add(z)
+    return fonts, sizes
+
+
+def check_inserted_formatting(root, orig_ids: set, looks: tuple[set[str], set[str]]) -> dict:
+    """Every run the tool inserted must use a font and size that the target itself uses (or inherit from its style)."""
+    fonts, sizes = looks
+    checked, off = 0, []
+    for el in root.iter(q("ins")):
+        if el.get(q("id")) in orig_ids or (el.getparent() is not None and etree.QName(el.getparent()).localname == "rPr"):
+            continue
+        for r in el.iter(q("r")):
+            if not run_text(r).strip(OPAQUE).strip():
+                continue
+            checked += 1
+            f, z = _run_look(r)
+            if (f and fonts and f not in fonts) or (z and sizes and z not in sizes):
+                para = next(r.iterancestors(q("p")), None)
+                off.append({"font": f or "(from style)", "size": (str(int(z) / 2).rstrip("0").rstrip(".") + " pt") if z.isdigit() else "(from style)",
+                            "text": _preview(run_text(r), 60), "where": _preview(_visible_text(para), 60) if para is not None else ""})
+    return {"checked_runs": checked, "off_target": off, "target_fonts": sorted(fonts), "target_sizes": sorted(sizes)}
+
+
 _FORMAT_TAGS = ("rPrChange", "pPrChange", "sectPrChange", "tblPrChange", "trPrChange", "tcPrChange", "tblGridChange", "numberingChange")
 _TEXT_TAGS = ("ins", "del", "moveFrom", "moveTo")
 
@@ -1362,6 +1403,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
     target_numbered = _numbered_styles(tz)
     cr_numbered_by: dict[str, set[str]] = {}
     style_rpr = _style_rpr_map(tparas)
+    looks = target_looks(root)
 
     existing_ins = {
         (i.get(q("author"), ""), "".join(t.text or "" for t in i.iter(q("t"))))
@@ -1991,6 +2033,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         tails[ai] = anchor
 
     verification = verify_draft(root, orig_ids, cr_corpora, target_corpus, block=True)
+    format_check = check_inserted_formatting(root, orig_ids, looks)
     verification["result_mismatches"] = result_mismatches
     if apply:
         out = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
@@ -2044,6 +2087,8 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                       f"files. The copies were given new file names (prefix cr#_), new relationship ids and registered content types so they are valid in the draft. Nothing was redrawn."})
     if authors_all:
         other.append({"cr": "", "kind": "metadata", "detail": "Tracked-change authors were registered in the draft's reviewer list: " + ", ".join(authors_all) + "."})
+    if format_check["off_target"]:
+        other.append({"cr": "", "kind": "formatting", "detail": f"{len(format_check['off_target'])} inserted run(s) use a font or size the target does not use; see the formatting check."})
     bad_ins = [x for x in verification["not_verbatim"] if x["type"] == "insertion"]
     bad_del = [x for x in verification["not_verbatim"] if x["type"] == "deletion"]
     tool_added = {
@@ -2088,6 +2133,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         "requests": [r.__dict__ for r in reports],
         "conflicts": conflicts,
         "ai_decisions": ai_decisions,
+        "format_check": format_check,
         "totals": {
             "requests": len(reports),
             "applied": sum(r.applied for r in reports),

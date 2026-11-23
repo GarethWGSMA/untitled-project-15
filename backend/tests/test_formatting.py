@@ -102,6 +102,40 @@ def test_real_headings_keep_the_targets_heading_look():
     assert direct(p, "b", "sz") == [], "the look comes from the heading style, not from direct formatting"
 
 
+ARIAL = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="40"/>'
+CAL = '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/>'
+
+
+def _fmt_merge(target_run_rpr, cr_ins_rpr):
+    """Edit inside an existing sentence: the CR's inserted word carries its own font/size."""
+    t_p = (f'<w:p><w:pPr><w:pStyle w:val="NormalParagraph"/></w:pPr><w:r><w:rPr>{target_run_rpr}</w:rPr>'
+           f'<w:t xml:space="preserve">Members shall vote by majority.</w:t></w:r></w:p>')
+    cr_p = (f'<w:p><w:pPr><w:pStyle w:val="NormalParagraph"/></w:pPr><w:r><w:t xml:space="preserve">Members shall vote by </w:t></w:r>'
+            f'<w:ins w:id="7" w:author="{AUTHOR}" w:date="2025-10-01T00:00:00Z"><w:r><w:rPr>{cr_ins_rpr}</w:rPr><w:t xml:space="preserve">simple </w:t></w:r></w:ins>'
+            f'<w:r><w:t>majority.</w:t></w:r></w:p>')
+    out, rep = dm.merge(docx(t_p, styles=STYLES), [("CR.docx", docx(cr_p, styles=STYLES))])
+    root = etree.fromstring(zipfile.ZipFile(io.BytesIO(out)).read("word/document.xml"))
+    return root, rep
+
+
+def test_inserted_word_takes_the_targets_font_and_size_not_the_crs():
+    root, rep = _fmt_merge(CAL, ARIAL)
+    ins = [r for i in root.iter(q("ins")) for r in i.iter(q("r"))]
+    assert ins, "the insertion should be in the draft"
+    for r in ins:
+        assert dm._run_look(r) == ("Calibri", "22"), dm._run_look(r)
+    assert rep["format_check"]["checked_runs"] >= 1 and rep["format_check"]["off_target"] == []
+
+
+def test_format_check_flags_a_run_with_a_font_the_target_never_uses():
+    root, _ = _fmt_merge(CAL, CAL)
+    looks = dm.target_looks(root)
+    bad = etree.fromstring(f'<w:ins xmlns:w="{W}" w:id="999" w:author="X"><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="40"/></w:rPr><w:t>oops</w:t></w:r></w:ins>')
+    root.find(q("body")).append(bad)
+    res = dm.check_inserted_formatting(root, set(), looks)
+    assert [o["font"] for o in res["off_target"]] == ["Arial"] and res["off_target"][0]["size"] == "20 pt"
+
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
 
 if __name__ == "__main__":

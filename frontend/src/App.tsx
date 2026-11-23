@@ -63,6 +63,7 @@ type AiDecision = {
 };
 type Report = {
   ai_decisions?: AiDecision[];
+  ai_use?: { used: boolean; count: number; statement: string };
   engine?: { version: string; loaded_at: string };
   diagrams: DiagramItem[];
   decisions: Decision[];
@@ -576,7 +577,7 @@ export default function App() {
               </Card>
             )}
 
-            {report.applied_to_draft && (
+            {true && (
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -584,8 +585,8 @@ export default function App() {
                   </CardTitle>
                   <CardDescription>
                     The AI only picks one option from a list the tool built. It writes no text; the draft is still produced by the rules.
-                    {' '}{(report.ai_decisions ?? []).length === 0 ? 'The AI was not needed for this merge.' : `${report.ai_decisions!.length} recorded.`}
                   </CardDescription>
+                  <p className="pt-2 text-sm font-semibold">{report.ai_use?.statement ?? ((report.ai_decisions ?? []).length ? `${report.ai_decisions!.length} recorded` : 'No AI used on this occasion')}</p>
                 </CardHeader>
                 {(report.ai_decisions ?? []).length > 0 && (
                   <CardContent className="space-y-3">

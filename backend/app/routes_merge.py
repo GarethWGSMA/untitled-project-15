@@ -37,6 +37,8 @@ def _ai_csv(report: dict) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["Kind", "CR file", "CR section", "CR sentence", "Tracked changes", "Options offered", "AI choice", "AI reasoning", "Outcome", "Model"])
+    if not report.get("ai_decisions"):
+        w.writerow(["", "", "", "", "", "", "", report["ai_use"]["statement"], ""])
     for d in report.get("ai_decisions", []):
         w.writerow([d.get("kind", "paragraph match"), d["cr"], d["cr_section"], d["cr_sentence"],
                     " | ".join(f'{c["kind"]}: {c["text"]}' for c in d["changes"]),

@@ -2183,6 +2183,9 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         "requests": [r.__dict__ for r in reports],
         "conflicts": conflicts,
         "ai_decisions": ai_decisions,
+        "ai_use": {"used": bool(ai_decisions), "count": len(ai_decisions),
+                   "statement": "No AI used on this occasion" if not ai_decisions else
+                   f"AI was used {len(ai_decisions)} time{'s' if len(ai_decisions) != 1 else ''} in this merge"},
         "format_check": format_check,
         "totals": {
             "requests": len(reports),

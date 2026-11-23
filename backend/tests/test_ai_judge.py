@@ -85,6 +85,21 @@ def test_invalid_diagram_choice_is_rejected_and_nothing_is_copied():
     assert "word/media/cr1_image1.png" not in z.namelist()
 
 
+def test_ai_use_statement_when_no_ai_was_used():
+    from app import routes_merge
+    rep = _run(None)
+    assert rep["ai_use"] == {"used": False, "count": 0, "statement": "No AI used on this occasion"}
+    assert "No AI used on this occasion" in routes_merge._ai_csv(rep)
+
+
+def test_ai_use_statement_and_csv_when_ai_was_used():
+    from app import routes_merge
+    rep = _run(lambda case: {"choice": "A", "reasoning": "same clause", "model": "GPT-4.1"})
+    assert rep["ai_use"]["used"] and rep["ai_use"]["count"] == 1 and "No AI used" not in rep["ai_use"]["statement"]
+    csv_text = routes_merge._ai_csv(rep)
+    assert "same clause" in csv_text and "No AI used on this occasion" not in csv_text
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

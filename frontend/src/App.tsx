@@ -1,5 +1,15 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileArchive,
+  FileText,
+  Loader2,
+  Users,
+  MessageSquare,
+  Upload,
+} from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,80 +21,638 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 
-type Hello = { message: string; count: number };
+type CR = {
+  name: string;
+  authors: string[];
+  insertions: number;
+  deletions: number;
+  applied: number;
+  unapplied: string[];
+  comments: { author: string; text: string }[];
+  changes: Change[];
+  notes: string[];
+};
+type Conflict = {
+  type: string;
+  paragraph: string;
+  first: { cr: string; author?: string; delete?: string; insert?: string };
+  second: { cr: string; author?: string; delete?: string; insert?: string };
+  resolution: string;
+};
+type Change = { cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
+type AuthorSummary = { author: string; files: string[]; insertions: number; deletions: number };
+type Added = {
+  cr: string; kind: 'new_section' | 'extra_text'; heading: string | null;
+  after: string | null; paragraphs: number; tables: number; number: string | null; method: string; author: string; text: string[];
+};
+type PlanError = { type: 'missing_parent' | 'blocked'; cr: string; missing: string[]; sections: string[]; message: string };
+type PlanItem = {
+  number: string; title: string; cr: string; author: string; position: string;
+  parent: { number: string; source: string } | null; missing_parents: string[];
+};
+type OrderItem = { number: string; title: string; source: 'target' | 'new'; cr: string | null; author: string | null };
+type Decision = { cr: string; kind: string; subject: string; decision: string; reason: string };
+type NotVerbatim = { type: 'insertion' | 'deletion'; author: string; text: string; where: string };
+type ToolFact = { cr: string; kind: string; detail: string };
+type DiagramItem = { cr: string; type: string; recognised: boolean; where: string; parts: string[]; status: string; review: boolean; notes: string[] };
+type Report = {
+  engine?: { version: string; loaded_at: string };
+  diagrams: DiagramItem[];
+  decisions: Decision[];
+  verification: { checked_insertions: number; verbatim_insertions: number; checked_deletions: number; verbatim_deletions: number; not_verbatim: NotVerbatim[]; result_mismatches: { cr: string; paragraph: string; draft: string; cr_wording: string }[] };
+  tool_added: { text: NotVerbatim[]; other: ToolFact[]; statement: string };
+  final_order: OrderItem[][];
+  section_plan: { sections: PlanItem[]; notes: string[]; errors: PlanError[]; warnings: string[] };
+  added_sections: Added[];
+  job_id?: string;
+  filename?: string;
+  applied_to_draft: boolean;
+  authors: AuthorSummary[];
+  requests: CR[];
+  conflicts: Conflict[];
+  totals: { requests: number; applied: number; unapplied: number; conflicts: number };
+};
+
+function FileSlot(props: {
+  label: string;
+  hint: string;
+  accept: string;
+  icon: React.ReactNode;
+  file: File | null;
+  onPick: (f: File | null) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <button
+      type="button"
+      onClick={() => ref.current?.click()}
+      className="flex w-full items-center gap-4 rounded-xl border border-dashed border-border bg-card p-5 text-left transition-colors hover:border-primary hover:bg-primary/5"
+    >
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        {props.icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-medium">{props.label}</span>
+        <span className="block truncate text-sm text-muted-foreground">
+          {props.file ? props.file.name : props.hint}
+        </span>
+      </span>
+      <input
+        ref={ref}
+        type="file"
+        accept={props.accept}
+        className="hidden"
+        onChange={(e) => props.onPick(e.target.files?.[0] ?? null)}
+      />
+    </button>
+  );
+}
 
 export default function App() {
-  const [data, setData] = useState<Hello | null>(null);
+  const [target, setTarget] = useState<File | null>(null);
+  const [zip, setZip] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch('/api/hello')
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.statusText)))
-      .then(setData)
-      .catch((e) => setError(String(e)));
-  }, []);
+  const [report, setReport] = useState<Report | null>(null);
+  const planErrors = report?.section_plan?.errors ?? [];
+  async function run(apply: boolean) {
+    if (!target || !zip) return;
+    setBusy(true);
+    setError(null);
+    setReport(null);
+    const send = async (doApply: boolean) => {
+      const fd = new FormData();
+      fd.append('target', target);
+      fd.append('requests_zip', zip);
+      fd.append('apply', String(doApply));
+      const r = await fetch('/api/merge', { method: 'POST', body: fd });
+      const body = await r.json().catch(() => ({}));
+      return { r, body };
+    };
+    try {
+      const { r, body } = await send(apply);
+      if (!r.ok) throw new Error(body.detail ?? r.statusText);
+      setReport(body);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-background">
-      {/* Soft top-edge gradient — gives the page atmosphere without
-          fighting whatever the app actually does. Replace freely. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[480px] bg-gradient-to-b from-primary/10 via-background to-background"
-      />
       <div
         aria-hidden
         className="pointer-events-none absolute -top-32 left-1/2 -z-10 h-[420px] w-[840px] -translate-x-1/2 rounded-full bg-primary/20 blur-3xl"
       />
+      <main className="container mx-auto max-w-4xl space-y-10 px-6 py-16 animate-fade-in">
+        <header className="space-y-4">
+          <Badge variant="secondary" className="gap-1.5">
+            <FileText className="h-3 w-3" /> Change Merger AI
+          </Badge>
+          <h1>Merge tracked changes into a new draft</h1>
+          <p className="max-w-2xl text-lg text-muted-foreground">
+            Upload the target Word document and a zip of change requests. Each
+            request's insertions and deletions are applied as tracked changes
+            with their original authors, and the result is saved as a new draft.
+            Your original is never modified.
+          </p>
+        </header>
 
-      <main className="container mx-auto max-w-3xl px-6 py-24 animate-fade-in">
-        <Badge variant="secondary" className="mb-6 gap-1.5">
-          <Sparkles className="h-3 w-3" />
-          Studio starter
-        </Badge>
+        <Card>
+          <CardHeader>
+            <CardTitle>Inputs</CardTitle>
+            <CardDescription>
+              All requests are analysed together first. New sections are inserted in section-number order across every
+              request, so x.x.1 always follows x.x. Edits to existing text are applied in filename order, and if two
+              requests overlap, the earlier file wins and the clash is reported.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <FileSlot
+              label="Target document"
+              hint="Choose a .docx file"
+              accept=".docx"
+              icon={<FileText className="h-5 w-5" />}
+              file={target}
+              onPick={setTarget}
+            />
+            <FileSlot
+              label="Change requests"
+              hint="Choose a .zip of .docx files"
+              accept=".zip"
+              icon={<FileArchive className="h-5 w-5" />}
+              file={zip}
+              onPick={setZip}
+            />
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={() => run(false)} disabled={!target || !zip || busy} size="lg" variant="outline">
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />}
+                Review submitters
+              </Button>
+              <Button
+                onClick={() => run(true)}
+                disabled={!target || !zip || busy}
+                size="lg"
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                Apply changes &amp; create draft
+              </Button>
+            </div>
+            {error && (
+              <p className="flex items-center gap-2 text-sm font-medium text-destructive">
+                <AlertTriangle className="h-4 w-4" /> {error}
+              </p>
+            )}
+          </CardContent>
+        </Card>
 
-        <h1 className="bg-gradient-to-br from-foreground to-foreground/60 bg-clip-text text-transparent">
-          Your app starts here.
-        </h1>
+        {report && (
+          <section className="space-y-6 animate-fade-in">
+            {report.engine && (
+              <p className="text-xs text-muted-foreground">
+                Merge engine <code className="rounded bg-muted px-1.5 py-0.5">{report.engine.version}</code>, loaded {report.engine.loaded_at.replace('T', ' ').replace('+00:00', ' UTC')}.
+                If you changed the code and this didn't change, the server is still running the old version.
+              </p>
+            )}
+            {planErrors.length > 0 && (
+              <Card className="border-destructive/60">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-destructive">
+                    <AlertTriangle className="h-5 w-5" /> Structural errors: missing parent sections
+                  </CardTitle>
+                  <CardDescription>
+                    A new section can only be added if every section above it exists in the target or is created by a
+                    change request. These sections are left out of the draft; everything else is still applied, and you can create the draft at any time.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {planErrors.map((e, i) => (
+                    <div key={i} className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="secondary">{e.cr}</Badge>
+                        <span className="text-muted-foreground">
+                          {e.type === 'missing_parent' ? 'Missing parent' : 'Depends on a section that cannot be placed'}:
+                        </span>
+                        {e.missing.map((m) => (
+                          <Badge key={m} variant="destructive">{m}</Badge>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-muted-foreground">Affected child section{e.sections.length === 1 ? '' : 's'}:</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                        {e.sections.map((x, j) => (
+                          <li key={j}>{x}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+            {report.section_plan.warnings.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {report.section_plan.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            )}
 
-        <p className="mt-5 max-w-xl text-lg text-muted-foreground">
-          React + FastAPI + a database, pre-wired and ready. Tell Studio
-          what to build and it'll replace this page with the real thing.
-        </p>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Users className="h-5 w-5 text-primary" /> Who submitted what
+                </CardTitle>
+                <CardDescription>
+                  {report.applied_to_draft
+                    ? 'These authors are credited on the tracked changes in the draft.'
+                    : 'Preview only — nothing has been applied yet. Check the submitters, then apply.'}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {report.authors.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No tracked changes found in the change requests.</p>
+                )}
+                {report.authors.map((a) => (
+                  <details key={a.author} className="rounded-lg border border-border p-4 text-sm">
+                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium">{a.author}</span>
+                      <span className="flex flex-wrap gap-2">
+                        {a.files.map((f) => (
+                          <Badge key={f} variant="outline">{f}</Badge>
+                        ))}
+                        <Badge variant="secondary">{a.insertions} insertions</Badge>
+                        <Badge variant="secondary">{a.deletions} deletions</Badge>
+                      </span>
+                    </summary>
+                    <ul className="mt-3 space-y-1.5">
+                      {report.requests
+                        .flatMap((r) => r.changes)
+                        .filter((c) => c.author === a.author)
+                        .map((c, i) => (
+                          <li key={i} className="flex gap-2">
+                            <Badge variant={c.kind === 'ins' ? 'default' : 'destructive'} className="shrink-0">
+                              {c.kind === 'ins' ? 'Insert' : 'Delete'}
+                            </Badge>
+                            <span className="min-w-0 break-words">
+                              “{c.text}” <span className="text-muted-foreground">· {c.cr}{c.date ? ` · ${new Date(c.date).toLocaleDateString()}` : ''}</span>
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  </details>
+                ))}
+                {report.applied_to_draft && report.job_id && (
+                  <Button variant="outline" size="sm" onClick={() => (window.location.href = `/api/merge/${report.job_id}/authors.csv`)}>
+                    <Download className="h-4 w-4" /> Download author log (CSV)
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
 
-        <div className="mt-10">
-          <Card>
-            <CardHeader>
-              <CardTitle>Backend handshake</CardTitle>
-              <CardDescription>
-                The frontend pings <code className="rounded bg-muted px-1.5 py-0.5 text-xs">/api/hello</code> and the
-                backend counts the visit in the database.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {error ? (
-                <p className="text-sm font-medium text-destructive">Error: {error}</p>
-              ) : data ? (
-                <div className="flex items-center justify-between gap-4">
+            {report.applied_to_draft && (
+            <Card className="border-primary/40">
+              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="h-6 w-6 text-primary" />
                   <div>
-                    <p className="text-2xl font-semibold tracking-tight">
-                      {data.message}
-                    </p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Visited <span className="font-medium text-foreground">{data.count}</span>{' '}
-                      {data.count === 1 ? 'time' : 'times'}
+                    <p className="font-semibold">Draft ready: {report.filename}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {report.totals.applied} changes applied from {report.totals.requests} requests ·{' '}
+                      {report.totals.conflicts} conflicts · {report.totals.unapplied} not applied
                     </p>
                   </div>
-                  <Button variant="outline" size="sm" className="shrink-0">
-                    Refresh <ArrowRight className="h-4 w-4" />
-                  </Button>
                 </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">Loading…</p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+                <Button onClick={() => (window.location.href = `/api/merge/${report.job_id}/download`)}>
+                  <Download className="h-4 w-4" /> Download draft
+                </Button>
+              </CardContent>
+            </Card>
+            )}
+
+            {report.final_order.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Final order of new sections</CardTitle>
+                  <CardDescription>
+                    How the numbered sections from all change requests sit in the merged document, with the target
+                    sections around them. New sections are sorted by number, so x.x.1 always follows x.x.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {report.final_order.map((run, i) => (
+                    <ol key={i} className="divide-y divide-border rounded-lg border border-border text-sm">
+                      {run.map((m, j) => (
+                        <li
+                          key={j}
+                          className={`flex flex-wrap items-center gap-2 px-3 py-2 ${m.source === 'new' ? 'bg-primary/10' : 'text-muted-foreground'}`}
+                        >
+                          <span className="w-16 shrink-0 font-mono text-xs">{m.number}</span>
+                          <span className={m.source === 'new' ? 'font-medium text-foreground' : ''}>{m.title}</span>
+                          {m.source === 'new' && (
+                            <span className="ml-auto flex gap-2">
+                              <Badge>new</Badge>
+                              <Badge variant="outline">{m.author}</Badge>
+                              <Badge variant="secondary">{m.cr}</Badge>
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
+            {report.section_plan.sections.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Section plan across all change requests</CardTitle>
+                  <CardDescription>
+                    Every CR's new sections, ordered by number and placed against the target and each other.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {report.section_plan.notes.length > 0 && (
+                    <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">
+                      {report.section_plan.notes.map((n, i) => (
+                        <li key={i}>{n}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+                    {report.section_plan.sections.map((x, i) => (
+                      <li key={i} className="flex flex-wrap items-center gap-2 p-3">
+                        <Badge variant="outline">{x.number}</Badge>
+                        <span className="font-medium">{x.title}</span>
+                        <span className="text-muted-foreground">— {x.position}</span>
+                        <span className="ml-auto flex gap-2">
+                          {x.missing_parents.length > 0 && <Badge variant="destructive">missing {x.missing_parents.join(', ')}</Badge>}
+                          <Badge variant="secondary">{x.cr}</Badge>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
+
+            {report.added_sections.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <FileText className="h-5 w-5 text-primary" /> New sections and text
+                  </CardTitle>
+                  <CardDescription>
+                    {report.applied_to_draft ? 'Inserted' : 'Will be inserted'} as tracked changes under the author
+                    shown, exactly as written in the change request, in the target's styles.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {report.added_sections.map((a, i) => (
+                    <details key={i} open={i === 0} className="rounded-lg border border-border p-4 text-sm">
+                      <summary className="flex cursor-pointer flex-wrap items-center gap-2">
+                        <Badge variant={a.kind === 'new_section' ? 'default' : 'secondary'}>
+                          {a.kind === 'new_section' ? 'New section' : 'Added text'}
+                        </Badge>
+                        <span className="font-medium">{a.heading ?? 'Text added to an existing section'}</span>
+                        <span className="ml-auto flex flex-wrap gap-2">
+                          <Badge variant="outline">{a.author}</Badge>
+                          <Badge variant="secondary">
+                            {a.paragraphs} paragraph{a.paragraphs === 1 ? '' : 's'}
+                            {a.tables ? ` + ${a.tables} table${a.tables === 1 ? '' : 's'}` : ''}
+                          </Badge>
+                        </span>
+                      </summary>
+                      <p className="mt-3 text-muted-foreground">
+                        {a.cr}
+                        {a.after && <> · placed after “{a.after}” <span className="opacity-70">({a.method})</span></>}
+                      </p>
+                      <ul className="mt-2 space-y-1 border-l-2 border-primary/30 pl-4">
+                        {a.text.map((t, j) => (
+                          <li key={j} className={`break-words ${t.startsWith('[table') ? 'italic text-muted-foreground' : ''}`}>
+                            {t}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
+            {report.conflicts.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <AlertTriangle className="h-5 w-5 text-destructive" /> Conflicts and overlaps
+                  </CardTitle>
+                  <CardDescription>Review these in the draft.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {report.conflicts.map((c, i) => (
+                    <div key={i} className="rounded-lg border border-border p-4 text-sm">
+                      <div className="mb-2 flex items-center gap-2">
+                        <Badge variant={c.type === 'overlap' ? 'destructive' : 'secondary'}>{c.type}</Badge>
+                        <span className="text-muted-foreground">“{c.paragraph}”</span>
+                      </div>
+                      <p>
+                        <b>{c.first.cr}</b> ({c.first.author}): {c.first.delete ? `delete “${c.first.delete}” ` : ''}
+                        {c.first.insert ? `insert “${c.first.insert}”` : ''}
+                      </p>
+                      <p>
+                        <b>{c.second.cr}</b> ({c.second.author}): {c.second.delete ? `delete “${c.second.delete}” ` : ''}
+                        {c.second.insert ? `insert “${c.second.insert}”` : ''}
+                      </p>
+                      <p className="mt-2 text-muted-foreground">{c.resolution}</p>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
+            <Card className={report.verification.not_verbatim.length ? 'border-destructive/60' : ''}>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  {report.verification.not_verbatim.length ? (
+                    <AlertTriangle className="h-5 w-5 text-destructive" />
+                  ) : (
+                    <CheckCircle2 className="h-5 w-5 text-primary" />
+                  )}
+                  Text check: is everything from the change requests?
+                </CardTitle>
+                <CardDescription>
+                  Every inserted piece of text is searched for, word for word, in the change requests, and every
+                  deletion in the target.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-sm">
+                <p className={report.verification.not_verbatim.length ? 'font-medium text-destructive' : 'font-medium'}>
+                  {report.tool_added.statement}
+                </p>
+                {report.verification.not_verbatim.length > 0 && (
+                  <ul className="space-y-2">
+                    {report.verification.not_verbatim.map((x, i) => (
+                      <li key={i} className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                        <Badge variant="destructive">{x.type} not found</Badge>{' '}
+                        <span className="text-muted-foreground">{x.author} · near “{x.where}”</span>
+                        <p className="mt-1 break-words">“{x.text}”</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {(report.verification.result_mismatches ?? []).length > 0 && (
+                  <div>
+                    <p className="mb-2 font-medium">Paragraphs that do not read exactly like the CR's final wording</p>
+                    <ul className="space-y-2">
+                      {report.verification.result_mismatches.map((x, i) => (
+                        <li key={i} className="rounded-lg border border-border p-3">
+                          <Badge variant="outline">{x.cr}</Badge>{' '}
+                          <span className="text-muted-foreground">near “{x.paragraph}”</span>
+                          <p className="mt-1 break-words"><b>Draft:</b> …{x.draft}…</p>
+                          <p className="break-words"><b>CR:</b> …{x.cr_wording}…</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div>
+                  <p className="mb-2 font-medium">Added by the tool, beyond the change requests</p>
+                  <p className="mb-2 text-muted-foreground">
+                    Formatting, structure and record-keeping only. None of it is wording.
+                  </p>
+                  {report.tool_added.other.length === 0 ? (
+                    <p className="text-muted-foreground">Nothing.</p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {report.tool_added.other.map((f, i) => (
+                        <li key={i} className="flex gap-2">
+                          <Badge variant="outline" className="shrink-0">{f.kind}</Badge>
+                          <span className="break-words">
+                            {f.detail}
+                            {f.cr && <span className="text-muted-foreground"> · {f.cr}</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            {(report.diagrams ?? []).length > 0 && (
+              <Card className={report.diagrams.some((d) => d.review || d.status !== 'copied') ? 'border-destructive/60' : ''}>
+                <CardHeader>
+                  <CardTitle>Diagrams in the change requests</CardTitle>
+                  <CardDescription>
+                    Pictures, charts, shapes and objects are copied unchanged, with their supporting files. Anything the
+                    tool does not recognise, or could not copy, is flagged for you to check.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {report.diagrams.map((d, i) => (
+                    <div key={i} className="rounded-lg border border-border p-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={d.status === 'copied' ? 'secondary' : 'destructive'}>{d.status}</Badge>
+                        <span className="font-medium">{d.type}</span>
+                        {!d.recognised && <Badge variant="destructive">unrecognised type</Badge>}
+                        {d.review && d.status === 'copied' && <Badge variant="outline">needs review</Badge>}
+                        <Badge variant="outline" className="ml-auto">{d.cr}</Badge>
+                      </div>
+                      <p className="mt-1 text-muted-foreground">Near “{d.where}”</p>
+                      {d.notes.map((n, j) => (
+                        <p key={j} className="mt-1">{n}</p>
+                      ))}
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Decisions and reasons</CardTitle>
+                <CardDescription>
+                  Each choice the tool made, and why. {report.decisions.length} recorded.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {Array.from(new Set(report.decisions.map((d) => d.cr))).map((cr) => {
+                  const items = report.decisions.filter((d) => d.cr === cr);
+                  return (
+                    <details key={cr} className="rounded-lg border border-border p-4 text-sm">
+                      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium">{cr}</span>
+                        <Badge variant="secondary">{items.length} decisions</Badge>
+                      </summary>
+                      <ul className="mt-3 max-h-96 space-y-2 overflow-y-auto pr-1">
+                        {items.map((d, i) => (
+                          <li key={i} className="rounded-md bg-muted/50 p-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant={d.decision.startsWith('Not') || d.decision === 'Skipped' ? 'destructive' : 'outline'}>{d.kind}</Badge>
+                              <span className="font-medium break-words">{d.decision}</span>
+                            </div>
+                            <p className="mt-1 break-words text-muted-foreground">“{d.subject}”</p>
+                            <p className="mt-0.5 break-words">{d.reason}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  );
+                })}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Per request</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {report.requests.map((r) => (
+                  <div key={r.name} className="rounded-lg border border-border p-4 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium">{r.name}</span>
+                      <span className="flex gap-2">
+                        <Badge variant="secondary">{r.insertions} insertions</Badge>
+                        <Badge variant="secondary">{r.deletions} deletions</Badge>
+                        <Badge>{r.applied} {report.applied_to_draft ? "applied" : "ready to apply"}</Badge>
+                      </span>
+                    </div>
+                    {r.authors.length > 0 && (
+                      <p className="mt-1 text-muted-foreground">Authors: {r.authors.join(', ')}</p>
+                    )}
+                    {r.unapplied.length > 0 && (
+                      <ul className="mt-3 list-disc space-y-1 pl-5 text-destructive">
+                        {r.unapplied.map((u, i) => (
+                          <li key={i}>{u}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {r.notes?.length > 0 && (
+                      <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground">
+                        {r.notes.map((n, i) => (
+                          <li key={i}>{n}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {r.comments.length > 0 && (
+                      <ul className="mt-3 space-y-1">
+                        {r.comments.map((c, i) => (
+                          <li key={i} className="flex gap-2 text-muted-foreground">
+                            <MessageSquare className="mt-0.5 h-4 w-4 shrink-0" />
+                            <span>
+                              <b className="text-foreground">{c.author}:</b> {c.text}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </section>
+        )}
       </main>
     </div>
   );

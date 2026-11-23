@@ -1,0 +1,117 @@
+"""New clauses / sections must look like the target. Run: python -m tests.test_formatting  (from ./backend)"""
+import io
+import sys
+import zipfile
+
+from lxml import etree
+
+sys.path.insert(0, ".")
+from tests.test_merge_regressions import AUTHOR, INS_MARK, W, docx, q, run  # noqa: E402
+from app import docx_merge as dm  # noqa: E402
+
+# Target look: headings are bold and large; body text is plain 11pt.
+STYLES = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="{W}">
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+  <w:style w:type="paragraph" w:styleId="NormalParagraph"><w:name w:val="Normal Paragraph"/><w:basedOn w:val="Normal"/><w:rPr><w:sz w:val="22"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Heading1"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:sz w:val="28"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Heading2"/><w:pPr><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:sz w:val="26"/></w:rPr></w:style>
+</w:styles>"""
+
+
+def p_(text, style="NormalParagraph"):
+    return f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>{run(text)}</w:p>'
+
+
+def dsp(text, style="NormalParagraph", rpr=""):
+    """A CR paragraph that is a tracked insertion, optionally with direct run formatting carried from the CR."""
+    return (f'<w:p><w:pPr><w:pStyle w:val="{style}"/>{INS_MARK}</w:pPr><w:ins w:id="91" w:author="{AUTHOR}" w:date="2025-10-01T00:00:00Z">'
+            f'<w:r><w:rPr>{rpr}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r></w:ins></w:p>')
+
+
+BOLD_BIG = '<w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/>'
+T81 = "8.1.3\tEach Company Group participating in an ISIG shall have one vote."
+TARGET = docx(p_("ISIG", "Heading1") + p_("Principles", "Heading2") + p_("8.1.1\tAll material decisions shall be documented.")
+              + p_("8.1.2\tIn each case requiring a decision the ISIG shall act.") + p_(T81) + p_("Next paragraph of the target."), styles=STYLES)
+
+
+def merge(cr_body):
+    cr = docx(p_("Principles", "Heading2") + p_(T81) + cr_body + p_("Next paragraph of the target."), styles=STYLES)
+    out, rep = dm.merge(TARGET, [("CR.docx", cr)])
+    root = etree.fromstring(zipfile.ZipFile(io.BytesIO(out)).read("word/document.xml"))
+    return list(root.iter(q("p"))), rep
+
+
+def find(paras, needle):
+    return next(p for p in paras if needle in "".join(p.itertext()))
+
+
+def style(p):
+    return p.find(f"{q('pPr')}/{q('pStyle')}").get(q("val"))
+
+
+def direct(p, *tags):
+    return [t for t in tags if p.find(f".//{q('r')}/{q('rPr')}/{q(t)}") is not None]
+
+
+def test_short_numbered_clauses_are_body_text_not_headings():
+    """8.1.4 to 8.1.6 are clauses (number typed in the text, as 8.1.1 to 8.1.3 are): they must not become headings."""
+    cr_body = "".join(dsp(f"8.1.{n}\tShort clause number {n}", rpr=BOLD_BIG) for n in (4, 5, 6))
+    paras, rep = merge(cr_body)
+    neighbour = find(paras, "8.1.3\t")
+    for n in (4, 5, 6):
+        p = find(paras, f"Short clause number {n}")
+        assert style(p) == style(neighbour) == "NormalParagraph", style(p)
+        assert direct(p, "b", "bCs", "sz", "szCs") == [], "CR bold / size overrides must not be carried onto new clauses"
+        ins = p.find(q("ins"))
+        assert dm._ins_text(ins) == "8.1.%d\tShort clause number %d" % (n, n), dm._ins_text(ins)  # number, tab and text exact
+    assert not rep["section_plan"]["sections"], "clauses are not sections, so no section plan / structural errors"
+    assert rep["verification"]["not_verbatim"] == []
+
+
+def test_clause_with_a_space_after_its_number_is_still_a_clause_when_the_target_types_numbers():
+    paras, _ = merge(dsp("8.1.4 Short clause with a space", rpr=BOLD_BIG))
+    assert style(find(paras, "Short clause with a space")) == "NormalParagraph"
+
+
+def test_clauses_the_cr_styled_as_headings_still_match_the_targets_clauses():
+    """The CR gave 8.1.4 to 8.1.6 a heading style (bold, large). The target writes such clauses as plain body text."""
+    cr_body = "".join(dsp(f"8.1.{n}\tShort clause number {n}", style="Heading3", rpr=BOLD_BIG) for n in (4, 5, 6))
+    paras, rep = merge(cr_body)
+    for n in (4, 5, 6):
+        p = find(paras, f"Short clause number {n}")
+        assert style(p) == "NormalParagraph", style(p)
+        assert direct(p, "b", "bCs", "sz", "szCs") == []
+    assert not rep["section_plan"]["errors"]
+
+
+def test_new_body_text_drops_cr_bold_and_size():
+    paras, _ = merge(dsp("A plain new body paragraph.", rpr=BOLD_BIG))
+    p = find(paras, "A plain new body paragraph.")
+    assert style(p) == "NormalParagraph" and direct(p, "b", "bCs", "sz", "szCs") == []
+
+
+def test_real_headings_keep_the_targets_heading_look():
+    """A genuine new section heading (numbered, no clauses around it) still gets the target's heading style."""
+    cr = docx(p_("ISIG", "Heading1") + dsp("1.2 A genuinely new heading") + dsp("Body under the heading.") , styles=STYLES)
+    out, rep = dm.merge(TARGET, [("CR.docx", cr)])
+    root = etree.fromstring(zipfile.ZipFile(io.BytesIO(out)).read("word/document.xml"))
+    p = find(list(root.iter(q("p"))), "A genuinely new heading")
+    assert style(p).startswith("Heading"), style(p)
+    assert direct(p, "b", "sz") == [], "the look comes from the heading style, not from direct formatting"
+
+
+TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+
+if __name__ == "__main__":
+    failed = 0
+    for t in TESTS:
+        try:
+            t()
+            print("PASS", t.__name__)
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print("FAIL", t.__name__, "->", repr(exc)[:260])
+    print(f"{len(TESTS) - failed}/{len(TESTS)} passed")
+    sys.exit(1 if failed else 0)

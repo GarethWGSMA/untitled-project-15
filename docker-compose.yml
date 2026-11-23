@@ -65,7 +65,7 @@ services:
       # generated app never calls it. No default: without the platform's
       # value the app fails clearly instead of calling another install.
       - UT_API_KEY=${UT_API_KEY:-}
-      - UNDERSTAND_API_URL=${UNDERSTAND_API_URL:-}
+      - UNDERSTAND_API_URL=${UNDERSTAND_API_URL:-https://developer.understand.tech}
       # Required for the "Understand AI" model (UT v3 /chat). Empty
       # when the user's account has no encryption activated; the
       # user's encryption secret when /account reports

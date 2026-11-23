@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from app import analytics, error_tracker
+from app import analytics, error_tracker, routes_merge
 from app.config import settings
 
 
@@ -20,7 +20,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title=settings.project_name,
+    title="Change Merger AI",
     lifespan=lifespan,
     # Expose the OpenAPI spec under the /api prefix so it's reachable
     # through Vite's /api proxy from the preview URL. The orchestrator's
@@ -47,6 +47,9 @@ error_tracker.install(app)
 # /api/__analytics/summary serves aggregates the orchestrator proxies.
 # Internal routes (/api/__*, /docs, etc.) are skipped automatically.
 analytics.install(app)
+
+
+app.include_router(routes_merge.router)
 
 
 @app.get("/api/health")

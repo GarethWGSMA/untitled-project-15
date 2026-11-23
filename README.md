@@ -1,4 +1,4 @@
-# Your App
+# Change Merger AI
 
 > Generated with **Understand Studio** — an AI app builder by [Understand Tech](https://understand.tech).
 

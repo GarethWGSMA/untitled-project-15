@@ -100,6 +100,57 @@ def test_ai_use_statement_and_csv_when_ai_was_used():
     assert "same clause" in csv_text and "No AI used on this occasion" not in csv_text
 
 
+# ---- the wire format, verified against the live UT service ---------------------------------------
+class _Resp:
+    def __init__(self, status, body):
+        self.status_code, self._b = status, body
+
+    def json(self):
+        return self._b
+
+
+def _reply(text):
+    # Real shape from POST {UNDERSTAND_API_URL}/api/v3/chat, including UT's "reponses"/"reponse" spelling.
+    return {"reponses": [{"doc_id": "d", "model": "GPT-4.1", "reponse": text, "source_documents": []}], "session_id": "s"}
+
+
+def _call(resp, case=None):
+    import os
+    from app import ai_judge as aj
+    os.environ["UNDERSTAND_API_URL"], os.environ["UT_API_KEY"] = "https://example.test", "k"
+    sent = {}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent.update(url=url, headers=headers, body=json)
+        return resp
+    real, aj.httpx.post = aj.httpx.post, fake_post
+    try:
+        res = aj.judge(case or {"kind": "paragraph", "cr": "C", "cr_section": "", "cr_sentence": "s", "changes": [],
+                                "options": [{"id": "A", "section": "S", "sentence": "t"}]})
+    finally:
+        aj.httpx.post = real
+    return res, sent
+
+
+def test_request_matches_the_ut_chat_contract():
+    res, sent = _call(_Resp(200, _reply('{"choice": "A", "reasoning": "same clause"}')))
+    assert sent["url"] == "https://example.test/api/v3/chat"
+    assert sent["headers"]["Authorization"] == "Bearer k"
+    assert sent["body"]["selected_models"] == ["GPT-4.1"] and "secret" not in sent["body"]
+    assert sent["body"]["enable_web_search"] is False and "A | NONE" in sent["body"]["prompt"]
+    assert res == {"choice": "A", "reasoning": "same clause", "model": "GPT-4.1"}
+
+
+def test_reply_wrapped_in_text_or_markdown_still_parses():
+    res, _ = _call(_Resp(200, _reply('Sure:\n```json\n{"choice": "NONE", "reasoning": "unclear"}\n```')))
+    assert res["choice"] == "NONE"
+
+
+def test_http_error_and_garbage_reply_never_raise():
+    assert "error" in _call(_Resp(500, {}))[0]
+    assert _call(_Resp(200, _reply("no json here")))[0]["choice"] == ""
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

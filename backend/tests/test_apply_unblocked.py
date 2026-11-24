@@ -60,12 +60,15 @@ def test_route_applies_without_any_confirmation():
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w") as z:
         z.writestr("CR50014R04.docx", CR)
-    rm.WORK = Path(tempfile.mkdtemp())
     up = lambda name, data: UploadFile(file=io.BytesIO(data), filename=name)
     result = asyncio.run(rm.merge(up("target.docx", TARGET), up("crs.zip", zbuf.getvalue()), apply=True))
-    assert result["filename"].endswith("_merged_draft.docx") and result["job_id"]
+    assert result["filename"].endswith("_merged_draft.docx") and "job_id" not in result
     assert result["section_plan"]["errors"], "errors are still visible in the report"
-    assert (rm.WORK / result["job_id"] / result["filename"]).stat().st_size > 0, "the draft file was written"
+    import base64
+    dl = result["downloads"]
+    assert zipfile.ZipFile(io.BytesIO(base64.b64decode(dl["draft_base64"]))).testzip() is None, "the draft is returned in the response"
+    assert "Author" in dl["changes_csv"] and "No AI used on this occasion" in dl["ai_decisions_csv"]
+    assert not hasattr(rm, "WORK"), "nothing is stored on the server"
 
 
 def test_clean_merge_is_unaffected():

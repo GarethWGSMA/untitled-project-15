@@ -55,6 +55,22 @@ type Decision = { cr: string; kind: string; subject: string; decision: string; r
 type NotVerbatim = { type: 'insertion' | 'deletion'; author: string; text: string; where: string };
 type ToolFact = { cr: string; kind: string; detail: string };
 type DiagramItem = { cr: string; type: string; recognised: boolean; where: string; parts: string[]; status: string; review: boolean; notes: string[] };
+function saveFile(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function draftBlob(b64: string): Blob {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+
 type AiDecision = {
   cr: string; kind?: string; question: string; cr_section: string; cr_sentence: string;
   changes: { kind: string; text: string }[];
@@ -72,8 +88,8 @@ type Report = {
   final_order: OrderItem[][];
   section_plan: { sections: PlanItem[]; notes: string[]; errors: PlanError[]; warnings: string[] };
   added_sections: Added[];
-  job_id?: string;
   filename?: string;
+  downloads?: { draft_base64: string; changes_csv: string; ai_decisions_csv: string };
   applied_to_draft: boolean;
   authors: AuthorSummary[];
   requests: CR[];
@@ -310,8 +326,8 @@ export default function App() {
                     </ul>
                   </details>
                 ))}
-                {report.applied_to_draft && report.job_id && (
-                  <Button variant="outline" size="sm" onClick={() => (window.location.href = `/api/merge/${report.job_id}/authors.csv`)}>
+                {report.applied_to_draft && report.downloads && (
+                  <Button variant="outline" size="sm" onClick={() => saveFile('change-authors.csv', new Blob(['\ufeff' + report.downloads!.changes_csv], { type: 'text/csv' }))}>
                     <Download className="h-4 w-4" /> Download author log (CSV)
                   </Button>
                 )}
@@ -331,7 +347,7 @@ export default function App() {
                     </p>
                   </div>
                 </div>
-                <Button onClick={() => (window.location.href = `/api/merge/${report.job_id}/download`)}>
+                <Button onClick={() => saveFile(report.filename ?? 'merged_draft.docx', draftBlob(report.downloads?.draft_base64 ?? ''))}>
                   <Download className="h-4 w-4" /> Download draft
                 </Button>
               </CardContent>
@@ -590,8 +606,8 @@ export default function App() {
                 </CardHeader>
                 {(report.ai_decisions ?? []).length > 0 && (
                   <CardContent className="space-y-3">
-                    {report.job_id && (
-                      <Button variant="outline" size="sm" onClick={() => (window.location.href = `/api/merge/${report.job_id}/ai-decisions.csv`)}>
+                    {report.downloads && (
+                      <Button variant="outline" size="sm" onClick={() => saveFile('ai-decisions.csv', new Blob(['\ufeff' + report.downloads!.ai_decisions_csv], { type: 'text/csv' }))}>
                         <Download className="h-4 w-4" /> Download AI decisions (CSV)
                       </Button>
                     )}

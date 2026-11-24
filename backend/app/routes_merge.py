@@ -1,17 +1,15 @@
 import asyncio
+import base64
 import csv
 import io
 import re
-import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
 
 from app import ai_judge, docx_merge
 
 router = APIRouter(prefix="/api")
-WORK = Path("/tmp/change-merger-ai")
 MAX_UPLOAD = 100 * 1024 * 1024
 
 
@@ -69,52 +67,15 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
     if not apply:  # preview: who submitted what, nothing written
         return report
 
-    job = uuid.uuid4().hex
+    # Nothing is stored on the server: the draft and both CSVs go straight back in the response.
     stem = re.sub(r"[^\w.\- ]", "_", Path(target.filename).stem)
-    fname = f"{stem}_merged_draft.docx"
-    d = WORK / job
-    d.mkdir(parents=True, exist_ok=True)
-    (d / fname).write_bytes(merged)
-    report["job_id"], report["filename"] = job, fname
-    (d / "changes.csv").write_text(_changes_csv(report), encoding="utf-8-sig")
-    (d / "ai-decisions.csv").write_text(_ai_csv(report), encoding="utf-8-sig")
+    report["filename"] = f"{stem}_merged_draft.docx"
+    report["downloads"] = {
+        "draft_base64": base64.b64encode(merged).decode("ascii"),
+        "changes_csv": _changes_csv(report),
+        "ai_decisions_csv": _ai_csv(report),
+    }
     return report
-
-
-@router.get("/merge/{job_id}/download")
-async def download(job_id: str):
-    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
-        raise HTTPException(404, "Not found")
-    files = list((WORK / job_id).glob("*.docx"))
-    if not files:
-        raise HTTPException(404, "Draft not found")
-    return FileResponse(
-        files[0], filename=files[0].name,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    )
-
-
-@router.get("/merge/{job_id}/authors.csv")
-async def authors_csv(job_id: str):
-    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
-        raise HTTPException(404, "Not found")
-    f = WORK / job_id / "changes.csv"
-    if not f.exists():
-        raise HTTPException(404, "Not found")
-    return Response(f.read_bytes(), media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="change-authors.csv"'})
-
-
-
-@router.get("/merge/{job_id}/ai-decisions.csv")
-async def ai_decisions_csv(job_id: str):
-    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
-        raise HTTPException(404, "Not found")
-    f = WORK / job_id / "ai-decisions.csv"
-    if not f.exists():
-        raise HTTPException(404, "Not found")
-    return Response(f.read_bytes(), media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="ai-decisions.csv"'})
 
 
 @router.get("/version")

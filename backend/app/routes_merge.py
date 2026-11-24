@@ -46,7 +46,7 @@ def _ai_csv(report: dict) -> str:
 
 
 @router.post("/merge")
-async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(...), apply: bool = Form(True), force_ai: bool = Form(False)):
+async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(...), apply: bool = Form(True)):
     if not (target.filename or "").lower().endswith(".docx"):
         raise HTTPException(400, "The target document must be a .docx file")
     if not (requests_zip.filename or "").lower().endswith(".zip"):
@@ -60,7 +60,7 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
         raise HTTPException(400, "No .docx change requests found in the zip")
     try:
         merged, report = await asyncio.to_thread(
-            docx_merge.merge, tdata, crs, apply, ai_judge.judge if apply else None, force_ai is True and apply is not False)
+            docx_merge.merge, tdata, crs, apply, ai_judge.judge if apply else None)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, f"Could not merge: {exc}")
 

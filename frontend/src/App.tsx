@@ -138,7 +138,6 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
-  const [forceAi, setForceAi] = useState(false);
   const planErrors = report?.section_plan?.errors ?? [];
   async function run(apply: boolean) {
     if (!target || !zip) return;
@@ -150,7 +149,6 @@ export default function App() {
       fd.append('target', target);
       fd.append('requests_zip', zip);
       fd.append('apply', String(doApply));
-      fd.append('force_ai', String(forceAi));
       const r = await fetch('/api/merge', { method: 'POST', body: fd });
       const body = await r.json().catch(() => ({}));
       return { r, body };
@@ -212,16 +210,6 @@ export default function App() {
               file={zip}
               onPick={setZip}
             />
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm">
-              <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={forceAi} onChange={(e) => setForceAi(e.target.checked)} />
-              <span>
-                <span className="font-medium">Force AI (test mode)</span>
-                <span className="block text-muted-foreground">
-                  Sends every matched edit to the AI as well, so you can check the call and reply work. The AI's answer is recorded
-                  but not applied; the draft is the same as without it. Used when you click “Apply changes”.
-                </span>
-              </span>
-            </label>
             <div className="flex flex-wrap gap-3">
               <Button onClick={() => run(false)} disabled={!target || !zip || busy} size="lg" variant="outline">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />}

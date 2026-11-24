@@ -1377,15 +1377,14 @@ def _map_edits(edits: list[Edit], cr_text: str, t_text: str) -> tuple[list[Edit]
     return ok, bad
 
 
-def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: bool = True, judge=None, force_ai: bool = False) -> tuple[bytes, dict]:
+def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: bool = True, judge=None) -> tuple[bytes, dict]:
     """Return (merged docx bytes, report dict). With apply=False nothing is written (preview).
 
     `judge` (optional) is called only when the rules cannot match a CR edit to a target paragraph. It gets a
     case with a closed list of candidate paragraphs and answers with one option id (or NONE). Its answer is
     validated here and recorded in report["ai_decisions"]; it never supplies any document text.
 
-    `force_ai` is a test switch: every edit the rules DID match is also sent to the judge, and its answer is
-    recorded with the raw reply but never applied, so the draft is identical to a normal run."""
+    """
     tz = zipfile.ZipFile(io.BytesIO(target_bytes))
     root = etree.fromstring(_read_member(tz, "word/document.xml"), _parser())
     ids = IdAlloc(root)
@@ -1502,32 +1501,6 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         return pick
 
 
-
-    def _ai_force_test(name: str, otext: str, segs, cr_head: str, m_idx: int) -> None:
-        """Test mode: ask the judge about an edit the rules already matched. Recorded only; the rules' match stands."""
-        if judge is None or len(ai_decisions) >= 40:
-            return
-        key_s = _norm(otext)
-        scored = sorted(((difflib.SequenceMatcher(None, key_s, t_, autojunk=False).ratio(), j_)
-                         for j_, t_ in enumerate(tnorm_full) if t_ and j_ != m_idx), reverse=True)
-        idxs = [m_idx] + [j_ for _, j_ in scored[:2]]
-        options = [{"id": "ABC"[k_], "section": _heading_of(j_), "sentence": ttext[j_].replace(OPAQUE, "")} for k_, j_ in enumerate(idxs)]
-        changes = [{"kind": "insertion" if sg.kind == "ins" else "deletion", "text": sg.text.replace(OPAQUE, "")}
-                   for sg in segs if sg.kind != "plain"]
-        ans = judge({"cr": name, "cr_section": cr_head, "cr_sentence": otext, "changes": changes, "options": options}) or {"error": "no answer"}
-        choice = ans.get("choice", "")
-        if ans.get("error"):
-            outcome = f"Forced test: the AI call failed ({ans['error']}). The rules' match stands."
-        elif choice == "A":
-            outcome = "Forced test: the AI agreed with the rules' match (option A). Nothing was changed."
-        else:
-            outcome = f"Forced test: the AI answered {choice or 'nothing usable'}, not the rules' match (option A). Not applied; the rules' match stands."
-        ai_decisions.append({"cr": name, "kind": "forced test", "question": "Which target paragraph does this edit belong to? (forced test: option A is the rules' own match)",
-                             "cr_section": cr_head, "cr_sentence": otext, "changes": changes,
-                             "options": options + [{"id": "NONE", "section": "", "sentence": "None of the candidates"}],
-                             "choice": choice or None, "reasoning": ans.get("reasoning", ""), "model": ans.get("model", ""),
-                             "raw_reply": ans.get("raw", ans.get("error", "")), "outcome": outcome})
-        dec(name, "ai", _preview(otext), "Forced AI test: " + (choice or "no answer"), outcome)
 
     def _ai_place_diagram(g, name: str, cr_head: str) -> tuple[int, str] | None:
         """A new diagram the rules cannot place: ask the judge which target SECTION it belongs to. The answer must be
@@ -1844,8 +1817,6 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                 picked = _ai_pick(name, otext, segs, cr_heading)
                 if picked is not None:
                     m, how, similar = picked, "AI-assisted choice among candidates", None
-            if force_ai and m is not None and how != "AI-assisted choice among candidates":
-                _ai_force_test(name, otext, segs, cr_heading, m)
             if m is None and group and similar is None:
                 # Inside a new section and unlike anything in the target: it belongs to the new section.
                 if visible.strip():
@@ -2215,7 +2186,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         "conflicts": conflicts,
         "ai_decisions": ai_decisions,
         "ai_use": {"used": bool(ai_decisions), "count": len(ai_decisions),
-                   "forced": bool(force_ai), "statement": "No AI used on this occasion" if not ai_decisions else
+                   "statement": "No AI used on this occasion" if not ai_decisions else
                    f"AI was used {len(ai_decisions)} time{'s' if len(ai_decisions) != 1 else ''} in this merge"},
         "format_check": format_check,
         "totals": {

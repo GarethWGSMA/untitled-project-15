@@ -11,7 +11,16 @@ import zipfile
 
 from lxml import etree
 
-from app import ai_judge
+import os
+from pathlib import Path
+
+# The app gets these from docker; when run by hand, read them from ../.env
+for _l in (Path(__file__).resolve().parent.parent / ".env").read_text().splitlines():
+    if "=" in _l and not _l.lstrip().startswith("#"):
+        _k, _v = _l.split("=", 1)
+        os.environ.setdefault(_k.strip(), _v.strip().strip('"'))
+
+from app import ai_judge  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 

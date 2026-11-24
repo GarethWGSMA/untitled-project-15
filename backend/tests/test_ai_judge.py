@@ -88,7 +88,7 @@ def test_invalid_diagram_choice_is_rejected_and_nothing_is_copied():
 def test_ai_use_statement_when_no_ai_was_used():
     from app import routes_merge
     rep = _run(None)
-    assert rep["ai_use"] == {"used": False, "count": 0, "statement": "No AI used on this occasion"}
+    assert rep["ai_use"] == {"used": False, "count": 0, "forced": False, "statement": "No AI used on this occasion"}
     assert "No AI used on this occasion" in routes_merge._ai_csv(rep)
 
 
@@ -138,7 +138,7 @@ def test_request_matches_the_ut_chat_contract():
     assert sent["headers"]["Authorization"] == "Bearer k"
     assert sent["body"]["selected_models"] == ["GPT-4.1"] and "secret" not in sent["body"]
     assert sent["body"]["enable_web_search"] is False and "A | NONE" in sent["body"]["prompt"]
-    assert res == {"choice": "A", "reasoning": "same clause", "model": "GPT-4.1"}
+    assert {k: res[k] for k in ("choice", "reasoning", "model")} == {"choice": "A", "reasoning": "same clause", "model": "GPT-4.1"} and "same clause" in res["raw"]
 
 
 def test_reply_wrapped_in_text_or_markdown_still_parses():
@@ -149,6 +149,37 @@ def test_reply_wrapped_in_text_or_markdown_still_parses():
 def test_http_error_and_garbage_reply_never_raise():
     assert "error" in _call(_Resp(500, {}))[0]
     assert _call(_Resp(200, _reply("no json here")))[0]["choice"] == ""
+
+
+# ---- forced test mode: ask the AI about edits the rules already matched, record, never apply -----
+def test_force_ai_asks_about_matched_edits_records_raw_reply_and_changes_nothing():
+    target = docx(para("The operator shall report every incident to the committee within thirty days of discovery.")
+                  + para("Meetings are held twice a year."))
+    cr = docx(f'<w:p><w:pPr><w:pStyle w:val="NormalParagraph"/></w:pPr>{run("The operator shall report every incident to the committee within ")}'
+              f'<w:ins w:id="5" w:author="{AUTHOR}" w:date="2025-10-01T00:00:00Z">{run("ten ")}</w:ins>{run("days of discovery.")}</w:p>')
+    calls = []
+
+    def j(case):
+        calls.append(case)
+        return {"choice": "A", "reasoning": "same clause", "model": "m", "raw": '{"choice": "A"}'}
+    plain_out, plain = dm.merge(target, [("CR.docx", cr)], True, j)
+    forced_out, forced = dm.merge(target, [("CR.docx", cr)], True, j, True)
+    assert plain["ai_decisions"] == [] and len(calls) == 1 and forced["ai_use"]["forced"]
+    rec = forced["ai_decisions"][0]
+    assert rec["kind"] == "forced test" and rec["raw_reply"] == '{"choice": "A"}' and "agreed" in rec["outcome"]
+    assert forced["totals"]["applied"] == plain["totals"]["applied"], "forcing must not change what is applied"
+    from app import routes_merge
+    assert '{""choice"": ""A""}' in routes_merge._ai_csv(forced), "raw reply is in the CSV"
+    assert forced_out == plain_out or len(forced_out) == len(plain_out)
+
+
+def test_force_ai_disagreement_is_recorded_but_not_applied():
+    target = docx(para("The operator shall report every incident to the committee within thirty days of discovery.")
+                  + para("Meetings are held twice a year."))
+    cr = docx(f'<w:p><w:pPr><w:pStyle w:val="NormalParagraph"/></w:pPr>{run("The operator shall report every incident to the committee within ")}'
+              f'<w:ins w:id="5" w:author="{AUTHOR}" w:date="2025-10-01T00:00:00Z">{run("ten ")}</w:ins>{run("days of discovery.")}</w:p>')
+    _, rep = dm.merge(target, [("CR.docx", cr)], True, lambda c: {"choice": "B", "reasoning": "x", "model": "m", "raw": "B"}, True)
+    assert "not the rules' match" in rep["ai_decisions"][0]["outcome"] and rep["totals"]["applied"] == 2
 
 
 if __name__ == "__main__":

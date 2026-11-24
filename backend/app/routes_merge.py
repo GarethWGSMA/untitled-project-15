@@ -34,19 +34,19 @@ def _changes_csv(report: dict) -> str:
 def _ai_csv(report: dict) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Kind", "CR file", "CR section", "CR sentence", "Tracked changes", "Options offered", "AI choice", "AI reasoning", "Outcome", "Model"])
+    w.writerow(["Kind", "CR file", "CR section", "CR sentence", "Tracked changes", "Options offered", "AI choice", "AI reasoning", "Outcome", "Model", "Raw AI reply"])
     if not report.get("ai_decisions"):
-        w.writerow(["", "", "", "", "", "", "", report["ai_use"]["statement"], ""])
+        w.writerow(["", "", "", "", "", "", "", report["ai_use"]["statement"], "", ""])
     for d in report.get("ai_decisions", []):
         w.writerow([d.get("kind", "paragraph match"), d["cr"], d["cr_section"], d["cr_sentence"],
                     " | ".join(f'{c["kind"]}: {c["text"]}' for c in d["changes"]),
                     " | ".join(f'{o["id"]}: [{o["section"]}] {o["sentence"]}' for o in d["options"]),
-                    d["choice"] or "", d["reasoning"], d["outcome"], d["model"]])
+                    d["choice"] or "", d["reasoning"], d["outcome"], d["model"], d.get("raw_reply", "")])
     return buf.getvalue()
 
 
 @router.post("/merge")
-async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(...), apply: bool = Form(True)):
+async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(...), apply: bool = Form(True), force_ai: bool = Form(False)):
     if not (target.filename or "").lower().endswith(".docx"):
         raise HTTPException(400, "The target document must be a .docx file")
     if not (requests_zip.filename or "").lower().endswith(".zip"):
@@ -60,7 +60,7 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
         raise HTTPException(400, "No .docx change requests found in the zip")
     try:
         merged, report = await asyncio.to_thread(
-            docx_merge.merge, tdata, crs, apply, ai_judge.judge if apply else None)
+            docx_merge.merge, tdata, crs, apply, ai_judge.judge if apply else None, force_ai is True and apply is not False)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, f"Could not merge: {exc}")
 

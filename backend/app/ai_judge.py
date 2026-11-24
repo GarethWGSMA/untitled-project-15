@@ -80,7 +80,8 @@ def judge(case: dict) -> dict:
         text = ut_api_v3.extract_chat_text(r.json())
         m = re.search(r"\{.*\}", text, re.S)
         data = json.loads(m.group(0)) if m else {}
-        return {"choice": str(data.get("choice", "")).strip(), "reasoning": str(data.get("reasoning", "")).strip(), "model": MODEL}
+        return {"choice": str(data.get("choice", "")).strip(), "reasoning": str(data.get("reasoning", "")).strip(), "model": MODEL,
+                "raw": text[:2000]}
     except Exception as exc:  # noqa: BLE001
         log.warning("ai_judge failed: %s", exc)
         return {"error": f"AI call failed: {exc}"}

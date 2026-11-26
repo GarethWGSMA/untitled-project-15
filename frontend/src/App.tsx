@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,7 +40,7 @@ type Conflict = {
   second: { cr: string; author?: string; delete?: string; insert?: string };
   resolution: string;
 };
-type Change = { cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
+type Change = { section?: string; cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
 type AuthorSummary = { author: string; files: string[]; insertions: number; deletions: number };
 type Added = {
   cr: string; kind: 'new_section' | 'extra_text'; heading: string | null;
@@ -129,6 +130,95 @@ function FileSlot(props: {
         onChange={(e) => props.onPick(e.target.files?.[0] ?? null)}
       />
     </button>
+  );
+}
+
+const CLAUSE_RE = /^\s*((?:Annex\s+[A-Z]|[A-Z]?\d+)(?:\.\d+)*)(?=[\s.)]|$)/;
+function clauseOf(c: Change): string {
+  const m = CLAUSE_RE.exec(c.paragraph) ?? CLAUSE_RE.exec(c.text) ?? CLAUSE_RE.exec(c.section ?? '');
+  return m ? m[1] : '';
+}
+function naturalCompare(a: string, b: string): number {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  const pa = a.split('.'), pb = b.split('.');
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i], y = pb[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = Number(x), ny = Number(y);
+    const d = !isNaN(nx) && !isNaN(ny) ? nx - ny : x.localeCompare(y);
+    if (d) return d;
+  }
+  return 0;
+}
+type Group = { clause: string; title: string; items: Change[] };
+function groupBySection(changes: Change[]): Group[] {
+  const map = new Map<string, Group>();
+  for (const c of changes) {
+    const clause = clauseOf(c);
+    const g = map.get(clause) ?? { clause, title: '', items: [] };
+    if (!g.title) g.title = (c.section ?? '').replace(CLAUSE_RE, '').trim();
+    g.items.push(c);
+    map.set(clause, g);
+  }
+  return [...map.values()].sort((a, b) => naturalCompare(a.clause, b.clause));
+}
+function SectionReview({ report }: { report: Report }) {
+  const groups = groupBySection(report.requests.flatMap((r) => r.changes));
+  const ai = report.ai_decisions ?? [];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Review by section</CardTitle>
+        <CardDescription>
+          Every tracked change in clause-number order. Insertions are green, deletions are red and struck through.
+          {' '}{report.ai_use?.statement ?? 'No AI used on this occasion'}.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {groups.map((g) => {
+          const aiHere = ai.filter((a) => g.items.some((c) => c.cr === a.cr && (a.changes ?? []).some((x) => x.text && c.text && x.text.trim() === c.text.trim())));
+          return (
+            <section key={g.clause || 'none'} className="overflow-hidden rounded-lg border border-border">
+              <h3 className="flex flex-wrap items-baseline gap-3 border-b border-border bg-muted/50 px-4 py-2 text-base font-semibold">
+                <span className="font-mono text-primary">{g.clause ? `Clause ${g.clause}` : 'Unnumbered text'}</span>
+                {g.title && <span className="text-sm font-normal text-muted-foreground">{g.title}</span>}
+                <span className="ml-auto flex gap-2">
+                  <Badge variant="secondary">{g.items.length} change{g.items.length === 1 ? '' : 's'}</Badge>
+                  {aiHere.length > 0 && <Badge>AI helped</Badge>}
+                </span>
+              </h3>
+              <ul className="divide-y divide-border">
+                {g.items.map((c, i) => (
+                  <li key={i} className="flex gap-3 px-4 py-2.5 text-sm">
+                    <Badge variant={c.kind === 'ins' ? 'default' : 'destructive'} className="mt-0.5 h-5 shrink-0">
+                      {c.kind === 'ins' ? 'Inserted' : 'Deleted'}
+                    </Badge>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className={cn('break-words rounded px-1.5 py-0.5', c.kind === 'ins' ? 'bg-primary/10' : 'bg-destructive/10 line-through')}>
+                        {c.text}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {c.author} · {c.cr}{c.date ? ` · ${new Date(c.date).toLocaleDateString()}` : ''}
+                        {c.paragraph && !/^New /.test(c.paragraph) ? ` · in: “${c.paragraph}”` : c.paragraph ? ` · ${c.paragraph.toLowerCase()}` : ''}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {aiHere.map((a, i) => (
+                <div key={i} className="border-t border-border bg-accent/40 px-4 py-2.5 text-sm">
+                  <p className="font-medium">AI note: {a.outcome}</p>
+                  <p className="text-muted-foreground">{a.reasoning}</p>
+                </div>
+              ))}
+            </section>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -357,6 +447,8 @@ export default function App() {
                 )}
               </CardContent>
             </Card>
+
+            <SectionReview report={report} />
 
             {report.applied_to_draft && (
             <Card className="border-primary/40">

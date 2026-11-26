@@ -1726,7 +1726,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                         a_, d_ = _item_author(cell_p)
                         authors.add(a_)
                         rep.changes.append({"cr": name, "kind": "ins", "author": a_, "date": d_,
-                                            "text": txt, "paragraph": "New table"})
+                                            "text": txt, "paragraph": "New table", "section": cr_heading})
                         rep.insertions += 1
                 continue
 
@@ -1780,6 +1780,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                         "cr": name, "kind": "ins", "author": a_, "date": d_,
                         "text": visible if visible.strip() else "[diagram]",
                         "paragraph": "New section" if heading_style(cp) else "New paragraph",
+                        "section": visible if heading_style(cp) else cr_heading,
                     })
                     rep.insertions += 1
                 continue
@@ -1826,7 +1827,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     a_, d_ = _item_author(cp)
                     authors.add(a_)
                     rep.changes.append({"cr": name, "kind": "ins", "author": a_, "date": d_, "text": visible,
-                                        "paragraph": "New paragraph"})
+                                        "paragraph": "New paragraph", "section": cr_heading})
                 continue
             if m is None and not otext.strip() and not visible.strip():
                 rep.notes.append("A blank paragraph deleted in the CR was not removed from the draft (cosmetic).")
@@ -1847,6 +1848,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                         "cr": name, "kind": sg.kind, "author": sg.author or "Unknown",
                         "date": sg.date, "text": sg.text.replace(OPAQUE, ""),
                         "paragraph": _preview(otext or "".join(x.text for x in segs)),
+                        "section": cr_heading,
                     })
 
             rep.insertions += sum(1 for sg in segs if sg.kind == "ins")

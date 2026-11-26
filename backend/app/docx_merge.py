@@ -689,6 +689,54 @@ def build_new_table(tbl, anchor_p, style_ids, style_rpr, ids, text_width, table_
     return out, notes
 
 
+def _cell_text(tc: etree._Element, original: bool) -> str:
+    parts = []
+    for p_ in tc.findall(q("p")):
+        parts.append(orig_text(cr_segments(p_)) if original else _visible_text(p_))
+    return _norm(" ".join(x for x in parts if x.strip()))
+
+
+def plan_column_inserts(croot: etree._Element, target_root: etree._Element) -> list[dict]:
+    """CR tables where one whole column is tracked-inserted into a table the target already has (without it)."""
+    plans: list[dict] = []
+    target_tbls = [t for t in target_root.iter(q("tbl")) if t.find(f".//{q('tbl')}") is None]
+    used: set[int] = set()
+    for ct in croot.iter(q("tbl")):
+        crows = [r for r in ct.findall(q("tr")) if r.find(f"{q('trPr')}/{q('ins')}") is None]
+        if len(crows) < 2:
+            continue
+        counts = {len(r.findall(q("tc"))) for r in crows}
+        if len(counts) != 1 or any(tc.find(f"{q('tcPr')}/{q('gridSpan')}") is not None for r in crows for tc in r.findall(q("tc"))):
+            continue
+        n = counts.pop()
+        if n < 2:
+            continue
+        for c in range(n):
+            col = [r.findall(q("tc"))[c] for r in crows]
+            kinds = [sg.kind for tc in col for p_ in tc.findall(q("p")) for sg in cr_segments(p_) if sg.text.strip()]
+            if not kinds or any(k != "ins" for k in kinds):
+                continue
+            if any(orig_text(cr_segments(p_)).strip() for tc in col for p_ in tc.findall(q("p"))):
+                continue
+            rest = [[_cell_text(tc, True) for i, tc in enumerate(r.findall(q("tc"))) if i != c] for r in crows]
+            for tt in target_tbls:
+                if id(tt) in used:
+                    continue
+                trows = tt.findall(q("tr"))
+                if len(trows) != len(crows) or any(len(r.findall(q("tc"))) != n - 1 for r in trows):
+                    continue
+                total = hit = 0
+                for ra, rb in zip(rest, trows):
+                    for a, tc in zip(ra, rb.findall(q("tc"))):
+                        total += 1
+                        hit += _norm(a) == _cell_text(tc, False)
+                if total and hit / total >= 0.8:
+                    used.add(id(tt))
+                    plans.append({"cr_tbl": ct, "col": c, "tgt": tt, "rows": crows, "done": False})
+                    break
+    return plans
+
+
 _PPR_ORDER = ["pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers",
               "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
               "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing",
@@ -1742,6 +1790,62 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     "number": ".".join(map(str, number)) if number else None})
         rep.applied += 1
 
+
+    def apply_column_insert(pl: dict, name: str) -> None:
+        tt, c = pl["tgt"], pl["col"]
+        pl["done"] = True
+        grid_el = pl["cr_tbl"].find(q("tblGrid"))
+        final = [g.get(q("w")) for g in grid_el.findall(q("gridCol"))] if grid_el is not None else []
+        tgrid = tt.find(q("tblGrid"))
+        trows = tt.findall(q("tr"))
+        first_p = trows[0].find(f".//{q('p')}")
+        if len(final) == len(trows[0].findall(q("tc"))) + 1 and tgrid is not None:
+            old = [g.get(q("w")) for g in tgrid.findall(q("gridCol"))]
+            gcs = tgrid.findall(q("gridCol"))
+            new_g = etree.Element(q("gridCol"))
+            if c < len(gcs):
+                gcs[c].addprevious(new_g)
+            else:
+                gcs[-1].addnext(new_g)
+            for g_, w_ in zip(tgrid.findall(q("gridCol")), final):
+                g_.set(q("w"), w_)
+            chg = etree.SubElement(tgrid, q("tblGridChange")); chg.set(q("id"), ids.next())
+            og = etree.SubElement(chg, q("tblGrid"))
+            for w_ in old:
+                etree.SubElement(og, q("gridCol")).set(q("w"), w_)
+        width = final[c] if len(final) > c else "1800"
+        for ri, (tr, crow) in enumerate(zip(trows, pl["rows"])):
+            ctc = crow.findall(q("tc"))[c]
+            a_, d_ = next((_item_author(p_) for p_ in ctc.findall(q("p")) if _visible_text(p_).strip()), ("Unknown", ""))
+            tc_new = etree.Element(q("tc"))
+            tp = etree.SubElement(tc_new, q("tcPr"))
+            etree.SubElement(tp, q("tcW")).attrib.update({q("w"): width, q("type"): "dxa"})
+            side = next((x for x in (tr.findall(q("tc"))[c - 1:c] if c > 0 else []) + tr.findall(q("tc"))[c:c + 1]), None)
+            for tag in ("tcBorders", "shd", "tcMar", "vAlign"):
+                src = side.find(f"{q('tcPr')}/{q(tag)}") if side is not None else None
+                if src is not None:
+                    tp.append(copy.deepcopy(src))
+            mk = etree.SubElement(tp, q("cellIns")); mk.set(q("id"), ids.next()); mk.set(q("author"), a_)
+            if d_:
+                mk.set(q("date"), d_)
+            cps = [p_ for p_ in ctc.findall(q("p")) if _visible_text(p_).strip()] or ctc.findall(q("p"))[:1]
+            anchor_p = tr.find(f".//{q('p')}")
+            for cp_ in cps:
+                np_, note = build_new_paragraph(cp_, anchor_p if anchor_p is not None else first_p, style_ids, style_rpr, ids, fallback_style=cell_style, facts=facts, cr_name=name, numbering=(target_numbered, cr_numbered_by.get(name, set())), dcx=dcx)
+                tc_new.append(np_)
+            if tc_new.find(q("p")) is None:
+                tc_new.append(etree.Element(q("p")))
+            tcs = tr.findall(q("tc"))
+            if c < len(tcs):
+                tcs[c].addprevious(tc_new)
+            else:
+                tcs[-1].addnext(tc_new)
+            if len(final) == len(tr.findall(q("tc"))):
+                for tcx, w_ in zip(tr.findall(q("tc")), final):
+                    w = tcx.find(f"{q('tcPr')}/{q('tcW')}")
+                    if w is not None and tcx.find(f"{q('tcPr')}/{q('gridSpan')}") is None:
+                        w.set(q("w"), w_); w.set(q("type"), "dxa")
+
     for name, data in change_requests:
         rep = CRReport(name)
         reports.append(rep)
@@ -1774,6 +1878,12 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         last_group: dict = {}
         cr_heading = ""
         cr_clause = ""  # latest numbered paragraph/heading, e.g. "7.3.7\tVoid." (labels the changes under it)
+        col_handled: dict[int, dict] = {}
+        if apply:
+            for pl_ in plan_column_inserts(croot, root):
+                for crow_ in pl_["rows"]:
+                    for p_ in crow_.findall(q("tc"))[pl_["col"]].findall(q("p")):
+                        col_handled[id(p_)] = pl_
 
         def flush_group():
             nonlocal group
@@ -1814,12 +1924,50 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     numbered_units.append({"number": num_, "items": items_, "cr": name,
                                            "seq": len(numbered_units), "rep": rep})
 
-        for kind_, cp in _cr_items(croot, index):
+        cr_items = _cr_items(croot, index)
+        retyped: set[int] = set()
+        later_texts: dict[str, int] = {}
+        for pos_ in range(len(cr_items) - 1, -1, -1):
+            k2_, p2_ = cr_items[pos_]
+            if k2_ != "p":
+                continue
+            sg2_ = cr_segments(p2_)
+            md2_ = p2_.find(f"{q('pPr')}/{q('rPr')}/{q('del')}") is not None
+            ot2_ = _norm(orig_text(sg2_))
+            if len(ot2_) < 12:
+                continue
+            all_del_ = bool(sg2_) and all(sg_.kind == "del" or not sg_.text.strip() for sg_ in sg2_)
+            if md2_ and all_del_:
+                if ot2_ in later_texts:
+                    retyped.add(id(p2_))
+            else:
+                later_texts[ot2_] = pos_
+        for kind_, cp in cr_items:
+            if kind_ == "p" and id(cp) in retyped and started:
+                dec(name, "deletion", _preview(orig_text(cr_segments(cp))), "Deletion cancelled",
+                    "The CR deletes this paragraph and then types it again (same text) further down, so the paragraph stays in the draft. Any edit in the retyped copy is applied to it there.")
+                continue
             if not started:
                 if boundary is not None and (cp is boundary or any(x is boundary for x in cp.iter())):
                     started = True
                 else:
                     continue  # front page: ignored completely
+
+            pl_ = col_handled.get(id(cp))
+            if pl_ is not None:
+                if not pl_["done"]:
+                    apply_column_insert(pl_, name)
+                    dec(name, "table column", _preview(_cell_text(pl_["rows"][0].findall(q("tc"))[pl_["col"]], False)) or "new column",
+                        "Added to the target table",
+                        "The CR inserts a whole column into a table the target already has; it was added to that table, cell by cell, as a tracked insertion.")
+                vt_ = _visible_text(cp)
+                if vt_.strip():
+                    a_, d_ = _item_author(cp)
+                    authors.add(a_)
+                    rep.changes.append({"cr": name, "kind": "ins", "author": a_, "date": d_, "text": vt_,
+                                        "paragraph": "New table column", "section": cr_clause or cr_heading})
+                    rep.insertions += 1
+                continue
 
             if kind_ == "tbl":  # a whole inserted table belongs to the current / a new group
                 if not group:

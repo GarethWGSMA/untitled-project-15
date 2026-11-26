@@ -1,0 +1,74 @@
+"""CR50018 patterns: (1) a paragraph deleted and typed again, (2) a column inserted into an existing table.
+Run:  python -m tests.test_tables_and_retype  (from ./backend)"""
+import sys
+import zipfile
+import io
+
+from lxml import etree
+
+sys.path.insert(0, ".")
+from app import docx_merge as dm  # noqa: E402
+from tests.test_merge_regressions import AUTHOR, W, docx, q, run  # noqa: E402
+
+D = f'w:author="{AUTHOR}" w:date="2025-10-01T00:00:00Z"'
+LONG = "Work Items refer to any deliverable of an ISIG as defined in section "
+
+
+def p_(t, style="Normal"):
+    return f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>{run(t)}</w:p>'
+
+
+def _doc(out):
+    return etree.fromstring(zipfile.ZipFile(io.BytesIO(out)).read("word/document.xml"))
+
+
+def test_deleted_then_retyped_paragraph_stays_in_the_draft_with_its_edit():
+    target = docx(p_("4.1.1\t" + LONG + "3.3.") + p_("4.1.2\tDepending upon the granularity required."))
+    gone = (f'<w:p><w:pPr><w:rPr><w:del w:id="1" {D}/></w:rPr></w:pPr><w:del w:id="2" {D}><w:r><w:delText xml:space="preserve">4.1.1\t{LONG}3.3.</w:delText></w:r></w:del></w:p>')
+    retyped = (f'<w:p>{run("4.1.1\t" + LONG)}<w:ins w:id="3" {D}>{run("4.1.5")}</w:ins><w:del w:id="4" {D}>{run("3.3", "delText")}</w:del>{run(".")}</w:p>')
+    cr = docx(gone + retyped + p_("4.1.2\tDepending upon the granularity required."))
+    out, rep = dm.merge(target, [("cr.docx", cr)], apply=True)
+    root = _doc(out)
+    para = next(p for p in root.iter(q("p")) if dm._visible_text(p).startswith("4.1.1"))
+    assert para.find(f"{q('pPr')}/{q('rPr')}/{q('del')}") is None, "paragraph must not be deleted"
+    assert "4.1.5" in dm._visible_text(para) and "3.3" not in dm._visible_text(para)
+
+
+def _tbl(rows, grid):
+    g = "".join(f'<w:gridCol w:w="{w}"/>' for w in grid)
+    return f'<w:tbl><w:tblPr/><w:tblGrid>{g}</w:tblGrid>{"".join(rows)}</w:tbl>'
+
+
+def _tc(inner, w):
+    return f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>{inner}</w:tc>'
+
+
+def test_inserted_column_goes_into_the_target_table_cells():
+    def row(a, b):
+        return f"<w:tr>{_tc(p_(a), 1700)}{_tc(p_(b), 7500)}</w:tr>"
+    target = docx(p_("4.1.5\tTypes.") + _tbl([row("Document", "Notes"), row("Normative", "Needs approval of the work item")], [1700, 7500]) + p_("After."))
+
+    def crow(a, mid, b):
+        ins = f'<w:p><w:pPr><w:rPr><w:ins w:id="9" {D}/></w:rPr></w:pPr><w:ins w:id="{10 + len(mid)}" {D}>{run(mid)}</w:ins></w:p>'
+        return f"<w:tr>{_tc(p_(a), 1700)}{_tc(ins, 1800)}{_tc(p_(b), 5700)}</w:tr>"
+    cr = docx(p_("4.1.5\tTypes.") + _tbl([crow("Document", "ISIG Deliverable", "Notes"), crow("Normative", "Industry Specification", "Needs approval of the work item")],
+                                         [1700, 1800, 5700]) + p_("After."))
+    out, rep = dm.merge(target, [("cr.docx", cr)], apply=True)
+    root = _doc(out)
+    tbl = next(root.iter(q("tbl")))
+    rows = tbl.findall(q("tr"))
+    assert all(len(r.findall(q("tc"))) == 3 for r in rows)
+    assert [dm._visible_text(r.findall(q("tc"))[1].find(q("p"))) for r in rows] == ["ISIG Deliverable", "Industry Specification"]
+    assert all(r.findall(q("tc"))[1].find(f"{q('tcPr')}/{q('cellIns')}") is not None for r in rows)
+    assert len(tbl.find(q("tblGrid")).findall(q("gridCol"))) == 3
+    body = root.find(q("body"))
+    after = [dm._visible_text(p) for p in body.findall(q("p"))]
+    assert "ISIG Deliverable" not in after and "Industry Specification" not in after, "text must not be loose after the table"
+
+
+if __name__ == "__main__":
+    n = 0
+    for k, v in list(globals().items()):
+        if k.startswith("test_"):
+            v(); n += 1; print("ok", k)
+    print(f"{n}/{n} passed")

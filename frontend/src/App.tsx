@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -136,12 +136,22 @@ export default function App() {
   const [target, setTarget] = useState<File | null>(null);
   const [zip, setZip] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'preview' | 'apply' | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!busy) return;
+    setElapsed(0);
+    const t = setInterval(() => setElapsed((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const planErrors = report?.section_plan?.errors ?? [];
   async function run(apply: boolean) {
     if (!target || !zip) return;
     setBusy(true);
+    setPhase(apply ? 'apply' : 'preview');
     setError(null);
     setReport(null);
     const send = async (doApply: boolean) => {
@@ -155,10 +165,11 @@ export default function App() {
     };
     try {
       const { r, body } = await send(apply);
-      if (!r.ok) throw new Error(body.detail ?? r.statusText);
+      if (!r.ok) throw new Error(typeof body.detail === 'string' ? body.detail : `The server returned ${r.status} ${r.statusText}`);
       setReport(body);
+      setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? `Could not ${apply ? 'apply the changes' : 'review the submitters'}: ${e.message}` : String(e));
     } finally {
       setBusy(false);
     }
@@ -224,6 +235,18 @@ export default function App() {
                 Apply changes &amp; create draft
               </Button>
             </div>
+            {busy && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {phase === 'apply' ? 'Applying changes and building the draft' : 'Reviewing submitters'}… {elapsed}s
+                {phase === 'apply' && elapsed > 10 ? ' (AI checks can take a little longer)' : ''}
+              </p>
+            )}
+            {!busy && !error && report && phase === 'apply' && report.downloads && (
+              <p className="flex items-center gap-2 text-sm font-medium text-primary">
+                Draft created — results and downloads are below.
+              </p>
+            )}
             {error && (
               <p className="flex items-center gap-2 text-sm font-medium text-destructive">
                 <AlertTriangle className="h-4 w-4" /> {error}
@@ -232,6 +255,7 @@ export default function App() {
           </CardContent>
         </Card>
 
+        <div ref={resultRef} />
         {report && (
           <section className="space-y-6 animate-fade-in">
             {report.engine && (

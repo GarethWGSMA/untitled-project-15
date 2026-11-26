@@ -182,6 +182,23 @@ def test_cr_roman_list_keeps_its_labels_and_indent_instead_of_the_target_styles(
     assert not any(e.tag == q("jc") for e in a.iter()), "no alignment is forced"
 
 
+def test_draft_package_is_clean_no_lock_files_unique_parts_valid_xml_unique_revision_ids():
+    """The draft must be a plain, well-formed package: no ~$ owner/lock files, no duplicate parts, valid XML, unique revision ids."""
+    cr_body = "".join(dsp(f"8.1.{n}\tShort clause number {n}") for n in (4, 5))
+    cr = docx(p_("Principles", "Heading2") + p_(T81) + cr_body + p_("Next paragraph of the target."), styles=STYLES)
+    out, _ = dm.merge(TARGET, [("CR.docx", cr)])
+    z = zipfile.ZipFile(io.BytesIO(out))
+    names = z.namelist()
+    assert z.testzip() is None and len(names) == len(set(names)), "no corrupt or duplicate parts"
+    assert not [n for n in names if "~$" in n or n.lower().endswith((".lock", ".lck")) or "owner" in n.lower()], "no lock/owner files"
+    for n in names:
+        if n.endswith((".xml", ".rels")):
+            etree.fromstring(z.read(n))
+    root = etree.fromstring(z.read("word/document.xml"))
+    ids = [e.get(q("id")) for e in root.iter(q("ins"), q("del"))]
+    assert len(ids) == len(set(ids)), "revision ids are unique"
+
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
 
 if __name__ == "__main__":

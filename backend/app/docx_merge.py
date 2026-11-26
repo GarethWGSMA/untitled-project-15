@@ -689,6 +689,82 @@ def build_new_table(tbl, anchor_p, style_ids, style_rpr, ids, text_width, table_
     return out, notes
 
 
+_PPR_ORDER = ["pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers",
+              "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
+              "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing",
+              "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment", "textboxTightWrap", "outlineLvl",
+              "divId", "cnfStyle", "rPr", "sectPr", "pPrChange"]
+
+
+class NumberingCopier:
+    """Gives inserted list paragraphs the CR's own list look ((i), (ii)... / a. b. / bullets) by copying the CR's list
+    definition into the target's numbering part. Without it they would fall back to whatever the target's style numbers."""
+
+    def __init__(self, target_zip: zipfile.ZipFile):
+        self.root = (etree.fromstring(_read_member(target_zip, "word/numbering.xml"), _parser())
+                     if "word/numbering.xml" in target_zip.namelist() else None)
+        self.cr_roots: dict[str, etree._Element] = {}
+        self.made: dict[tuple[str, str], str] = {}
+        self.used = False
+
+    def register_cr(self, name: str, cz: zipfile.ZipFile) -> None:
+        if "word/numbering.xml" in cz.namelist():
+            try:
+                self.cr_roots[name] = etree.fromstring(_read_member(cz, "word/numbering.xml"), _parser())
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _ids(self, tag: str, attr: str) -> list[int]:
+        return [int(e.get(q(attr))) for e in self.root.iter(q(tag)) if (e.get(q(attr)) or "").isdigit()]
+
+    def target_list(self, cr: str, num_id: str, ilvl: str) -> tuple[str, dict[str, str]] | None:
+        """(numId in the target, indent attributes of that level) for a CR list, or None if it cannot be copied."""
+        croot = self.cr_roots.get(cr)
+        if self.root is None or croot is None:
+            return None
+        num = next((n for n in croot.iter(q("num")) if n.get(q("numId")) == num_id), None)
+        aid = num.find(q("abstractNumId")).get(q("val")) if num is not None and num.find(q("abstractNumId")) is not None else None
+        absn = next((a for a in croot.iter(q("abstractNum")) if a.get(q("abstractNumId")) == aid), None)
+        if absn is None:
+            return None
+        lvl = next((l for l in absn.iter(q("lvl")) if l.get(q("ilvl")) == ilvl), None)
+        ind = lvl.find(f"{q('pPr')}/{q('ind')}") if lvl is not None else None
+        ind_attrs = {etree.QName(k).localname: v for k, v in ind.attrib.items()} if ind is not None else {}
+        key = (cr, num_id)
+        if key not in self.made:
+            new_abs = copy.deepcopy(absn)
+            new_aid = str(max(self._ids("abstractNum", "abstractNumId") + [-1]) + 1)
+            new_abs.set(q("abstractNumId"), new_aid)
+            for tag in ("nsid", "tmpl", "styleLink", "numStyleLink"):
+                for e in new_abs.findall(q(tag)):
+                    new_abs.remove(e)
+            for e in list(new_abs.iter(q("pStyle"))):
+                e.getparent().remove(e)  # a list level tied to a style would hijack that style's paragraphs
+            last_abs = list(self.root.iter(q("abstractNum")))
+            if last_abs:
+                last_abs[-1].addnext(new_abs)
+            else:
+                self.root.insert(0, new_abs)
+            new_nid = str(max(self._ids("num", "numId") + [0]) + 1)
+            new_num = etree.Element(q("num"))
+            new_num.set(q("numId"), new_nid)
+            etree.SubElement(new_num, q("abstractNumId")).set(q("val"), new_aid)
+            nums = list(self.root.iter(q("num")))
+            if nums:
+                nums[-1].addnext(new_num)
+            else:
+                new_abs.addnext(new_num)
+            self.made[key] = new_nid
+            self.used = True
+        return self.made[key], ind_attrs
+
+    def patch(self, data: bytes) -> bytes:
+        return etree.tostring(self.root, xml_declaration=True, encoding="UTF-8", standalone=True) if self.used else data
+
+
+_NUMCOPY: contextvars.ContextVar = contextvars.ContextVar("numbering_copier", default=None)
+
+
 def _numbered_styles(z: zipfile.ZipFile) -> set[str]:
     """Style ids that carry automatic numbering/bullets (directly or through basedOn)."""
     if "word/styles.xml" not in z.namelist():
@@ -823,6 +899,26 @@ def build_new_paragraph(cp, anchor, style_ids, style_rpr, ids, fallback_style: s
         for ch in src:
             if etree.QName(ch).localname not in ("pStyle", "numPr", "rPr", "sectPr", "pPrChange"):
                 ppr.append(copy.deepcopy(ch))
+    nc = _NUMCOPY.get()
+    cr_num = cp.find(f"{q('pPr')}/{q('numPr')}")
+    cr_nid = cr_num.find(q("numId")).get(q("val"), "0") if cr_num is not None and cr_num.find(q("numId")) is not None else "0"
+    if nc is not None and cr_nid not in ("", "0"):
+        cr_lvl = cr_num.find(q("ilvl")).get(q("val"), "0") if cr_num.find(q("ilvl")) is not None else "0"
+        got = nc.target_list(cr_name, cr_nid, cr_lvl)
+        if got:
+            new_nid, ind_attrs = got
+            for tag in ("numPr", "ind"):
+                for e in ppr.findall(q(tag)):
+                    ppr.remove(e)
+            np2 = etree.SubElement(ppr, q("numPr"))
+            etree.SubElement(np2, q("ilvl")).set(q("val"), cr_lvl)
+            etree.SubElement(np2, q("numId")).set(q("val"), new_nid)
+            if ind_attrs:
+                ind2 = etree.SubElement(ppr, q("ind"))
+                for k_, v_ in ind_attrs.items():
+                    ind2.set(q(k_), v_)
+            if facts is not None and clean.strip():
+                facts.append({"cr": cr_name, "kind": "numbering", "detail": f"List numbering and indent copied from the CR onto “{_preview(clean, 50)}”, so it keeps the CR's own labels rather than the target style's."})
     mark = etree.SubElement(etree.SubElement(ppr, q("rPr")), q("ins"))
     mark.set(q("id"), ids.next()); mark.set(q("author"), author)
     if date:
@@ -866,6 +962,11 @@ def build_new_paragraph(cp, anchor, style_ids, style_rpr, ids, fallback_style: s
                 w.append(part[1])
             else:
                 w.append(_make_run(part[3], part[2], False))
+    kids = sorted(ppr, key=lambda e: _PPR_ORDER.index(etree.QName(e).localname) if etree.QName(e).localname in _PPR_ORDER else len(_PPR_ORDER) - 3)
+    for e in kids:
+        ppr.remove(e)
+    for e in kids:
+        ppr.append(e)
     return np_, note
 
 
@@ -1403,6 +1504,8 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
 
     style_ids = _style_ids(tz)
     target_numbered = _numbered_styles(tz)
+    numcopy = NumberingCopier(tz)
+    _NUMCOPY.set(numcopy)
     cr_numbered_by: dict[str, set[str]] = {}
     style_rpr = _style_rpr_map(tparas)
     looks = target_looks(root)
@@ -1657,6 +1760,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         cr_numbered_by[name] = _numbered_styles(cz)
         _CLAUSE_PARENTS.set(_CLAUSE_PARENTS.get() | frozenset(_typed_clause_parents(cparas, tab_only=True)))
         dcx.register_cr(name, cz)
+        numcopy.register_cr(name, cz)
         front_end = _front_page_end(cparas, index)
         boundary = cparas[front_end] if front_end < len(cparas) else None
         started = front_end == 0
@@ -2113,6 +2217,8 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     payload = dcx.patch_rels(_read_member(tz, info.filename))
                 elif info.filename == "[Content_Types].xml":
                     payload = dcx.patch_content_types(_read_member(tz, info.filename))
+                elif info.filename == "word/numbering.xml":
+                    payload = numcopy.patch(_read_member(tz, info.filename))
                 elif info.filename == "word/people.xml":
                     payload = _add_people(_read_member(tz, info.filename), authors_all)
                 else:

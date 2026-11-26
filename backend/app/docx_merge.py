@@ -1669,6 +1669,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         group_cursor = -1
         last_group: dict = {}
         cr_heading = ""
+        cr_clause = ""  # latest numbered paragraph/heading, e.g. "7.3.7\tVoid." (labels the changes under it)
 
         def flush_group():
             nonlocal group
@@ -1726,7 +1727,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                         a_, d_ = _item_author(cell_p)
                         authors.add(a_)
                         rep.changes.append({"cr": name, "kind": "ins", "author": a_, "date": d_,
-                                            "text": txt, "paragraph": "New table", "section": cr_heading})
+                                            "text": txt, "paragraph": "New table", "section": cr_clause or cr_heading})
                         rep.insertions += 1
                 continue
 
@@ -1736,6 +1737,8 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
             visible = _visible_text(cp)
             if heading_style(cp) and (otext.strip() or visible.strip()):
                 cr_heading = otext if otext.strip() else visible
+            if re.match(r"\s*(?:Annex\s+[A-Z]|[A-Z]?\d+)(?:\.\d+)*(?=[\s.)]|$)", visible):
+                cr_clause = visible.replace(OPAQUE, "").strip()
             mark_ins = cp.find(f"{q('pPr')}/{q('rPr')}/{q('ins')}") is not None
             mark_del = cp.find(f"{q('pPr')}/{q('rPr')}/{q('del')}") is not None
             row_ins = _row_inserted(cp) is not None
@@ -1780,7 +1783,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                         "cr": name, "kind": "ins", "author": a_, "date": d_,
                         "text": visible if visible.strip() else "[diagram]",
                         "paragraph": "New section" if heading_style(cp) else "New paragraph",
-                        "section": visible if heading_style(cp) else cr_heading,
+                        "section": visible if heading_style(cp) else (cr_clause or cr_heading),
                     })
                     rep.insertions += 1
                 continue
@@ -1827,7 +1830,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     a_, d_ = _item_author(cp)
                     authors.add(a_)
                     rep.changes.append({"cr": name, "kind": "ins", "author": a_, "date": d_, "text": visible,
-                                        "paragraph": "New paragraph", "section": cr_heading})
+                                        "paragraph": "New paragraph", "section": cr_clause or cr_heading})
                 continue
             if m is None and not otext.strip() and not visible.strip():
                 rep.notes.append("A blank paragraph deleted in the CR was not removed from the draft (cosmetic).")
@@ -1842,14 +1845,25 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     rep.unapplied.append(f"Paragraph not found in target (no matching text or section): “{_preview(otext)}”")
                     dec(name, "edit", _preview(otext), "Not applied", "No target paragraph matches its text, and the section named by the nearest CR heading did not contain it.")
                 continue
+            # Word splits one edit into many runs; for the review, join neighbouring pieces by the same author/date/kind
+            # (a different author in the middle, e.g. one letter changed by someone else, stays a separate change).
+            merged_ch: list[dict] = []
             for sg in segs:
-                if sg.kind != "plain":
-                    rep.changes.append({
-                        "cr": name, "kind": sg.kind, "author": sg.author or "Unknown",
-                        "date": sg.date, "text": sg.text.replace(OPAQUE, ""),
-                        "paragraph": _preview(otext or "".join(x.text for x in segs)),
-                        "section": cr_heading,
-                    })
+                if sg.kind == "plain":
+                    if sg.text.strip() and merged_ch:
+                        merged_ch[-1]["_closed"] = True  # real unchanged text in between: do not join across it
+                    continue
+                who, day, txt_ = sg.author or "Unknown", (sg.date or "")[:10], sg.text.replace(OPAQUE, "")
+                last = merged_ch[-1] if merged_ch else None
+                if last and not last.get("_closed") and last["kind"] == sg.kind and last["author"] == who and last["date"][:10] == day:
+                    last["text"] += txt_
+                else:
+                    merged_ch.append({"cr": name, "kind": sg.kind, "author": who, "date": sg.date, "text": txt_,
+                                      "paragraph": _preview(otext or "".join(x.text for x in segs)),
+                                      "section": cr_clause or cr_heading})
+            for ch_ in merged_ch:
+                ch_.pop("_closed", None)
+                rep.changes.append(ch_)
 
             rep.insertions += sum(1 for sg in segs if sg.kind == "ins")
             rep.deletions += sum(1 for sg in segs if sg.kind == "del")

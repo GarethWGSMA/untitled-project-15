@@ -166,9 +166,69 @@ function groupBySection(changes: Change[]): Group[] {
   }
   return [...map.values()].sort((a, b) => naturalCompare(a.clause, b.clause));
 }
+function AiCard({ a }: { a: AiDecision }) {
+  const accepted = !!a.choice && a.choice !== 'NONE' && a.outcome.startsWith('Accepted');
+  return (
+    <div className="space-y-3 border-t border-border bg-accent/40 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-2 font-medium">
+          <Sparkles className="h-4 w-4 text-primary" /> AI decision · {a.cr}{a.kind ? ` · ${a.kind}` : ''}
+        </span>
+        <Badge variant={accepted ? 'default' : 'outline'}>AI chose {a.choice ?? 'nothing valid'}</Badge>
+      </div>
+      <p className="text-muted-foreground">{a.question}</p>
+      <div>
+        <p className="text-xs font-medium uppercase text-muted-foreground">What it read from the CR{a.kind === 'diagram placement' ? ' (it cannot see the diagram, only these details)' : ''}</p>
+        <p className="break-words">“{a.cr_sentence}”</p>
+      </div>
+      <div>
+        <p className="text-xs font-medium uppercase text-muted-foreground">Options the AI could choose from</p>
+        <ul className="space-y-1.5">
+          {a.options.map((o) => {
+            const chosen = o.id === a.choice;
+            return (
+              <li key={o.id} className={cn('break-words rounded-md border p-2', chosen ? 'border-primary bg-primary/10' : 'border-border bg-background')}>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">{o.id}</span>
+                  {o.section && <span className="text-muted-foreground">· {o.section}</span>}
+                  {chosen && <Badge className="ml-auto">Chosen by AI</Badge>}
+                </div>
+                <p>{o.sentence}</p>
+              </li>
+            );
+          })}
+          <li className={cn('rounded-md border p-2', a.choice === 'NONE' ? 'border-primary bg-primary/10' : 'border-border bg-background')}>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold">NONE</span>
+              <span className="text-muted-foreground">· none of these fit</span>
+              {a.choice === 'NONE' && <Badge className="ml-auto">Chosen by AI</Badge>}
+            </div>
+          </li>
+        </ul>
+      </div>
+      <div>
+        <p className="text-xs font-medium uppercase text-muted-foreground">Why</p>
+        <p className="break-words">{a.reasoning || 'No reasoning returned.'}</p>
+        <p className="mt-1 break-words text-muted-foreground">{a.outcome}{a.model ? ` (${a.model})` : ''}</p>
+        {a.raw_reply && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs text-muted-foreground">Raw AI reply</summary>
+            <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-muted/50 p-2 text-xs">{a.raw_reply}</pre>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SectionReview({ report }: { report: Report }) {
   const groups = groupBySection(report.requests.flatMap((r) => r.changes));
   const ai = report.ai_decisions ?? [];
+  const matches = (g: Group, a: AiDecision) =>
+    g.items.some((c) => c.cr === a.cr && (a.changes ?? []).some((x) => x.text && c.text && x.text.trim() === c.text.trim()));
+  const placed = new Set<AiDecision>();
+  groups.forEach((g) => ai.forEach((a) => { if (matches(g, a)) placed.add(a); }));
+  const loose = ai.filter((a) => !placed.has(a));
   return (
     <Card>
       <CardHeader>
@@ -177,10 +237,17 @@ function SectionReview({ report }: { report: Report }) {
           Every tracked change in clause-number order. Insertions are highlighted, deletions are red and struck through.
           {' '}{report.ai_use?.statement ?? 'No AI used on this occasion'}.
         </CardDescription>
+        {ai.length > 0 && report.downloads && (
+          <div className="pt-2">
+            <Button variant="outline" size="sm" onClick={() => saveFile('ai-decisions.csv', new Blob(['\ufeff' + report.downloads!.ai_decisions_csv], { type: 'text/csv' }))}>
+              <Download className="h-4 w-4" /> Download AI decisions (CSV)
+            </Button>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         {groups.map((g) => {
-          const aiHere = ai.filter((a) => g.items.some((c) => c.cr === a.cr && (a.changes ?? []).some((x) => x.text && c.text && x.text.trim() === c.text.trim())));
+          const aiHere = ai.filter((a) => matches(g, a));
           return (
             <section key={g.clause || 'none'} className="overflow-hidden rounded-lg border border-border">
               <h3 className="flex flex-wrap items-baseline gap-3 border-b border-border bg-muted/50 px-4 py-2 text-base font-semibold">
@@ -209,15 +276,16 @@ function SectionReview({ report }: { report: Report }) {
                   </li>
                 ))}
               </ul>
-              {aiHere.map((a, i) => (
-                <div key={i} className="border-t border-border bg-accent/40 px-4 py-2.5 text-sm">
-                  <p className="font-medium">AI note: {a.outcome}</p>
-                  <p className="text-muted-foreground">{a.reasoning}</p>
-                </div>
-              ))}
+              {aiHere.map((a, i) => <AiCard key={i} a={a} />)}
             </section>
           );
         })}
+        {loose.length > 0 && (
+          <section className="overflow-hidden rounded-lg border border-border">
+            <h3 className="border-b border-border bg-muted/50 px-4 py-2 text-base font-semibold">Other AI decisions</h3>
+            {loose.map((a, i) => <AiCard key={i} a={a} />)}
+          </section>
+        )}
       </CardContent>
     </Card>
   );
@@ -451,71 +519,6 @@ export default function App() {
             )}
 
             <SectionReview report={report} />
-
-            {true && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <FileText className="h-5 w-5 text-primary" /> AI decisions
-                  </CardTitle>
-                  <CardDescription>
-                    The AI only picks one option from a list the tool built. It writes no text; the draft is still produced by the rules.
-                  </CardDescription>
-                  <p className="pt-2 text-sm font-semibold">{report.ai_use?.statement ?? ((report.ai_decisions ?? []).length ? `${report.ai_decisions!.length} recorded` : 'No AI used on this occasion')}</p>
-                </CardHeader>
-                {(report.ai_decisions ?? []).length > 0 && (
-                  <CardContent className="space-y-3">
-                    {report.downloads && (
-                      <Button variant="outline" size="sm" onClick={() => saveFile('ai-decisions.csv', new Blob(['\ufeff' + report.downloads!.ai_decisions_csv], { type: 'text/csv' }))}>
-                        <Download className="h-4 w-4" /> Download AI decisions (CSV)
-                      </Button>
-                    )}
-                    {report.ai_decisions!.map((a, i) => (
-                      <div key={i} className="space-y-2 rounded-lg border border-border p-4 text-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium">{a.cr}{a.kind ? ` · ${a.kind}` : ''}</span>
-                          <Badge variant={a.choice && a.choice !== 'NONE' && a.outcome.startsWith('Accepted') ? 'default' : 'outline'}>
-                            AI chose {a.choice ?? 'nothing valid'}
-                          </Badge>
-                        </div>
-                        <p className="text-muted-foreground">{a.question}</p>
-                        <div>
-                          <p className="text-xs font-medium uppercase text-muted-foreground">What it read from the CR{a.kind === 'diagram placement' ? ' (it cannot see the diagram, only these details)' : ''}</p>
-                          <p className="break-words">Section: {a.cr_section || '(none)'}</p>
-                          <p className="break-words">“{a.cr_sentence}”</p>
-                          {a.changes.map((c, j) => (
-                            <p key={j} className="break-words text-muted-foreground">{c.kind}: “{c.text}”</p>
-                          ))}
-                        </div>
-                        <div>
-                          <p className="text-xs font-medium uppercase text-muted-foreground">Options it was given</p>
-                          <ul className="space-y-1">
-                            {a.options.map((o) => (
-                              <li key={o.id} className={`rounded-md p-2 break-words ${o.id === a.choice ? 'bg-primary/10' : 'bg-muted/50'}`}>
-                                <span className="font-medium">{o.id}</span>
-                                {o.section && <span className="text-muted-foreground"> · {o.section}</span>}
-                                <p>{o.sentence}</p>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div>
-                          <p className="text-xs font-medium uppercase text-muted-foreground">Why</p>
-                          <p className="break-words">{a.reasoning || 'No reasoning returned.'}</p>
-                          <p className="mt-1 break-words text-muted-foreground">{a.outcome}{a.model ? ` (${a.model})` : ''}</p>
-                          {a.raw_reply && (
-                            <details className="mt-1">
-                              <summary className="cursor-pointer text-xs text-muted-foreground">Raw AI reply</summary>
-                              <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-muted/50 p-2 text-xs">{a.raw_reply}</pre>
-                            </details>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </CardContent>
-                )}
-              </Card>
-            )}
 
 
             <Card>

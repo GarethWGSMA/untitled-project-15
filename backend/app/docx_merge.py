@@ -1638,15 +1638,15 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                "outcome": ""}
         pick = None
         if ans.get("error"):
-            rec["outcome"] = f"AI unavailable ({ans['error']}); the rules' result stands."
+            rec["outcome"] = f"AI unavailable ({ans['error']}); the edit was not placed."
         elif choice in allowed:
             pick = allowed[choice]
-            rec["outcome"] = "Accepted: the edit was applied to that paragraph by the rules engine, using the CR's own tracked text."
+            rec["outcome"] = "Accepted: the rules could not place this edit, so the AI chose the paragraph. The CR's own tracked text goes there; the AI wrote nothing."
         elif choice == "NONE":
-            rec["outcome"] = "No candidate chosen; the rules' result stands."
+            rec["outcome"] = "No candidate chosen: the edit was not placed and is listed as not applied."
         else:
             rec["choice"] = None
-            rec["outcome"] = f"Rejected: “{choice}” is not one of the offered options; the rules' result stands."
+            rec["outcome"] = f"Rejected: “{choice}” is not one of the offered options; the edit was not placed."
         ai_decisions.append(rec)
         dec(name, "ai", _preview(otext), "AI chose " + (choice or "nothing"), rec["outcome"])
         return pick

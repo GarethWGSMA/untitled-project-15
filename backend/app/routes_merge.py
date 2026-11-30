@@ -2,6 +2,7 @@ import asyncio
 import base64
 import csv
 import io
+import json
 import re
 from pathlib import Path
 
@@ -45,6 +46,23 @@ def _ai_csv(report: dict) -> str:
     return buf.getvalue()
 
 
+_AI_CACHE: dict[str, dict] = {}
+
+
+def _cached_judge(case: dict) -> dict:
+    """Review and Apply ask the AI the same questions; remember good answers so the second run does not call it again."""
+    key = json.dumps(case, sort_keys=True, default=str)
+    hit = _AI_CACHE.get(key)
+    if hit is not None:
+        return hit
+    ans = ai_judge.judge(case)
+    if "error" not in ans:
+        if len(_AI_CACHE) >= 200:
+            _AI_CACHE.clear()
+        _AI_CACHE[key] = ans
+    return ans
+
+
 @router.post("/merge")
 async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(...), apply: bool = Form(True)):
     if not (target.filename or "").lower().endswith(".docx"):
@@ -60,7 +78,7 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
         raise HTTPException(400, "No .docx change requests found in the zip")
     try:
         merged, report = await asyncio.to_thread(
-            docx_merge.merge, tdata, crs, apply, ai_judge.judge if apply else None)
+            docx_merge.merge, tdata, crs, apply, _cached_judge)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, f"Could not merge: {exc}")
 

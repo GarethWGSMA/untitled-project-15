@@ -6,6 +6,7 @@ import {
   FileArchive,
   FileText,
   Loader2,
+  Sparkles,
   Users,
   MessageSquare,
   Upload,
@@ -236,6 +237,17 @@ export default function App() {
     return () => clearInterval(t);
   }, [busy]);
   const [error, setError] = useState<string | null>(null);
+  const [aiCheck, setAiCheck] = useState<{ ok: boolean; model: string; latency_ms?: number; error?: string } | 'running' | null>(null);
+
+  async function checkAi() {
+    setAiCheck('running');
+    try {
+      const res = await fetch('/api/ai-check', { method: 'POST' });
+      setAiCheck(await res.json());
+    } catch {
+      setAiCheck({ ok: false, model: 'GPT-4.1', error: 'Could not reach the server' });
+    }
+  }
   const [report, setReport] = useState<Report | null>(null);
   const planErrors = report?.section_plan?.errors ?? [];
   async function run(apply: boolean) {
@@ -324,6 +336,19 @@ export default function App() {
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                 Apply changes &amp; create draft
               </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <Button variant="ghost" size="sm" onClick={checkAi} disabled={aiCheck === 'running'}>
+                {aiCheck === 'running' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                Check AI connection
+              </Button>
+              {aiCheck && aiCheck !== 'running' && (
+                <span className={aiCheck.ok ? 'text-foreground' : 'text-destructive'} role="status">
+                  {aiCheck.ok
+                    ? `Connected: ${aiCheck.model}, replied in ${((aiCheck.latency_ms ?? 0) / 1000).toFixed(1)}s`
+                    : `Not working (${aiCheck.model}): ${aiCheck.error}`}
+                </span>
+              )}
             </div>
             {busy && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">

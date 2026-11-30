@@ -151,6 +151,36 @@ def test_http_error_and_garbage_reply_never_raise():
     assert _call(_Resp(200, _reply("no json here")))[0]["choice"] == ""
 
 
+def _check(resp=None, boom=False):
+    import os
+    from app import ai_judge as aj
+    os.environ["UNDERSTAND_API_URL"], os.environ["UT_API_KEY"] = "https://example.test", "k"
+    sent = {}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent.update(url=url, body=json)
+        if boom:
+            raise RuntimeError("down")
+        return resp
+    real, aj.httpx.post = aj.httpx.post, fake_post
+    try:
+        return aj.check(), sent
+    finally:
+        aj.httpx.post = real
+
+
+def test_ai_check_reports_model_and_latency_on_success():
+    res, sent = _check(_Resp(200, _reply('{"status": "ok"}')))
+    assert res["ok"] is True and res["model"] == "GPT-4.1" and res["latency_ms"] >= 0 and "ok" in res["reply"]
+    assert sent["body"]["selected_models"] == ["GPT-4.1"] and sent["url"] == "https://example.test/api/v3/chat"
+
+
+def test_ai_check_reports_failures_without_raising():
+    assert _check(_Resp(401, {}))[0] == {**_check(_Resp(401, {}))[0], "ok": False, "model": "GPT-4.1", "error": "AI service returned 401"}
+    assert _check(boom=True)[0]["ok"] is False
+    assert _check(_Resp(200, _reply("")))[0]["ok"] is False
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

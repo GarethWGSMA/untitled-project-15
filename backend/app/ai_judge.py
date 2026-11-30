@@ -85,3 +85,26 @@ def judge(case: dict) -> dict:
     except Exception as exc:  # noqa: BLE001
         log.warning("ai_judge failed: %s", exc)
         return {"error": f"AI call failed: {exc}"}
+
+
+def check() -> dict:
+    """Live connection test: one tiny GPT-4.1 call. Returns {ok, model, latency_ms, reply} or {ok False, model, error}. Never raises."""
+    import time
+    t0 = time.monotonic()
+    try:
+        if not ut_api_v3._api_key():  # noqa: SLF001
+            return {"ok": False, "model": MODEL, "error": "UT_API_KEY is not set"}
+        body = ut_api_v3._build_chat_body(  # noqa: SLF001
+            model=MODEL, prompt='Reply with exactly this JSON and nothing else: {"status": "ok"}', history=None,
+            language="en-US", session_id=None, enable_thinking=False, enable_web_search=False, file_ids=None, secret=None,
+        )
+        r = httpx.post(f"{ut_api_v3._base_url()}/chat", headers=ut_api_v3._headers(), json=body, timeout=45.0)  # noqa: SLF001
+        ms = int((time.monotonic() - t0) * 1000)
+        if r.status_code >= 400:
+            return {"ok": False, "model": MODEL, "latency_ms": ms, "error": f"AI service returned {r.status_code}"}
+        text = ut_api_v3.extract_chat_text(r.json()).strip()
+        if not text:
+            return {"ok": False, "model": MODEL, "latency_ms": ms, "error": "AI service returned an empty reply"}
+        return {"ok": True, "model": MODEL, "latency_ms": ms, "reply": text[:200]}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "model": MODEL, "latency_ms": int((time.monotonic() - t0) * 1000), "error": f"AI call failed: {exc}"}

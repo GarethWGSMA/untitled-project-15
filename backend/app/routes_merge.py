@@ -88,3 +88,9 @@ async def version():
         "on_disk_version": on_disk,
         "stale": on_disk != docx_merge.ENGINE_VERSION,  # true = the server is running older code than the files on disk
     }
+
+
+@router.post("/ai-check")
+async def ai_check():
+    """Send one small live prompt to GPT-4.1 so the user can see the AI connection works."""
+    return await asyncio.to_thread(ai_judge.check)

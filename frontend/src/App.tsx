@@ -337,26 +337,14 @@ export default function App() {
                 Apply changes &amp; create draft
               </Button>
             </div>
-            <div className="space-y-2 rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">Try it with sample files</p>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span>Rules only:</span>
-                <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/sample-target.docx" download>
-                  <Download className="h-4 w-4" /> Target (.docx)
-                </a>
-                <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/sample-change-requests.zip" download>
-                  <Download className="h-4 w-4" /> Change requests (.zip)
-                </a>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span>Rules and AI (use Apply changes):</span>
-                <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/ai-test-target.docx" download>
-                  <Download className="h-4 w-4" /> Target (.docx)
-                </a>
-                <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/ai-test-change-requests.zip" download>
-                  <Download className="h-4 w-4" /> Change requests (.zip)
-                </a>
-              </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
+              <span>Sample files (rules and AI; use Apply changes):</span>
+              <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/sample-target.docx" download>
+                <Download className="h-4 w-4" /> Target (.docx)
+              </a>
+              <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/sample-change-requests.zip" download>
+                <Download className="h-4 w-4" /> Change requests (.zip)
+              </a>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <Button variant="ghost" size="sm" onClick={checkAi} disabled={aiCheck === 'running'}>

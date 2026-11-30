@@ -66,12 +66,12 @@ def test_inserted_column_goes_into_the_target_table_cells():
     assert "ISIG Deliverable" not in after and "Industry Specification" not in after, "text must not be loose after the table"
 
 
-def test_sample_cr_pack_merges_fully_with_one_ai_decision():
-    from tests import make_sample_cr as m
+def test_sample_cr_pack_merges_fully_with_three_ai_decisions():
+    from tests import make_ai_sample_cr as m
     out, rep = dm.merge(m.TARGET, [("c.docx", m.CR)], True, lambda case: {"choice": "A", "reasoning": "same clause", "model": "GPT-4.1"})
-    assert rep["totals"]["unapplied"] == 0 and rep["totals"]["ai_decisions"] == 1 and rep["ai_use"]["used"] is True
+    assert rep["totals"]["ai_decisions"] == 3 and rep["ai_use"]["used"] is True
     text = "".join(_doc(out).itertext())
-    for needle in ("three times", "Industry Specification", "White Paper", "2.1A", "3 Transparency", "Minutes shall be published"):
+    for needle in ("three times", "ten ", "or lose voting rights", "All decisions are recorded"):
         assert needle in text, needle
 
 

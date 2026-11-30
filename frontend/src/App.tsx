@@ -174,7 +174,7 @@ function SectionReview({ report }: { report: Report }) {
       <CardHeader>
         <CardTitle>Review by section</CardTitle>
         <CardDescription>
-          Every tracked change in clause-number order. Insertions are green, deletions are red and struck through.
+          Every tracked change in clause-number order. Insertions are highlighted, deletions are red and struck through.
           {' '}{report.ai_use?.statement ?? 'No AI used on this occasion'}.
         </CardDescription>
       </CardHeader>
@@ -430,6 +430,94 @@ export default function App() {
               </ul>
             )}
 
+            {report.applied_to_draft && (
+            <Card className="border-primary/40">
+              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="h-6 w-6 text-primary" />
+                  <div>
+                    <p className="font-semibold">Draft ready: {report.filename}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {report.totals.applied} changes applied from {report.totals.requests} requests ·{' '}
+                      {report.totals.conflicts} conflicts · {report.totals.unapplied} not applied
+                    </p>
+                  </div>
+                </div>
+                <Button onClick={() => saveFile(report.filename ?? 'merged_draft.docx', draftBlob(report.downloads?.draft_base64 ?? ''))}>
+                  <Download className="h-4 w-4" /> Download draft
+                </Button>
+              </CardContent>
+            </Card>
+            )}
+
+            <SectionReview report={report} />
+
+            {true && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <FileText className="h-5 w-5 text-primary" /> AI decisions
+                  </CardTitle>
+                  <CardDescription>
+                    The AI only picks one option from a list the tool built. It writes no text; the draft is still produced by the rules.
+                  </CardDescription>
+                  <p className="pt-2 text-sm font-semibold">{report.ai_use?.statement ?? ((report.ai_decisions ?? []).length ? `${report.ai_decisions!.length} recorded` : 'No AI used on this occasion')}</p>
+                </CardHeader>
+                {(report.ai_decisions ?? []).length > 0 && (
+                  <CardContent className="space-y-3">
+                    {report.downloads && (
+                      <Button variant="outline" size="sm" onClick={() => saveFile('ai-decisions.csv', new Blob(['\ufeff' + report.downloads!.ai_decisions_csv], { type: 'text/csv' }))}>
+                        <Download className="h-4 w-4" /> Download AI decisions (CSV)
+                      </Button>
+                    )}
+                    {report.ai_decisions!.map((a, i) => (
+                      <div key={i} className="space-y-2 rounded-lg border border-border p-4 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium">{a.cr}{a.kind ? ` · ${a.kind}` : ''}</span>
+                          <Badge variant={a.choice && a.choice !== 'NONE' && a.outcome.startsWith('Accepted') ? 'default' : 'outline'}>
+                            AI chose {a.choice ?? 'nothing valid'}
+                          </Badge>
+                        </div>
+                        <p className="text-muted-foreground">{a.question}</p>
+                        <div>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">What it read from the CR{a.kind === 'diagram placement' ? ' (it cannot see the diagram, only these details)' : ''}</p>
+                          <p className="break-words">Section: {a.cr_section || '(none)'}</p>
+                          <p className="break-words">“{a.cr_sentence}”</p>
+                          {a.changes.map((c, j) => (
+                            <p key={j} className="break-words text-muted-foreground">{c.kind}: “{c.text}”</p>
+                          ))}
+                        </div>
+                        <div>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">Options it was given</p>
+                          <ul className="space-y-1">
+                            {a.options.map((o) => (
+                              <li key={o.id} className={`rounded-md p-2 break-words ${o.id === a.choice ? 'bg-primary/10' : 'bg-muted/50'}`}>
+                                <span className="font-medium">{o.id}</span>
+                                {o.section && <span className="text-muted-foreground"> · {o.section}</span>}
+                                <p>{o.sentence}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">Why</p>
+                          <p className="break-words">{a.reasoning || 'No reasoning returned.'}</p>
+                          <p className="mt-1 break-words text-muted-foreground">{a.outcome}{a.model ? ` (${a.model})` : ''}</p>
+                          {a.raw_reply && (
+                            <details className="mt-1">
+                              <summary className="cursor-pointer text-xs text-muted-foreground">Raw AI reply</summary>
+                              <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-muted/50 p-2 text-xs">{a.raw_reply}</pre>
+                            </details>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                )}
+              </Card>
+            )}
+
+
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -482,28 +570,42 @@ export default function App() {
               </CardContent>
             </Card>
 
-            <SectionReview report={report} />
-
-            {report.applied_to_draft && (
-            <Card className="border-primary/40">
-              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6">
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="h-6 w-6 text-primary" />
-                  <div>
-                    <p className="font-semibold">Draft ready: {report.filename}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {report.totals.applied} changes applied from {report.totals.requests} requests ·{' '}
-                      {report.totals.conflicts} conflicts · {report.totals.unapplied} not applied
-                    </p>
-                  </div>
-                </div>
-                <Button onClick={() => saveFile(report.filename ?? 'merged_draft.docx', draftBlob(report.downloads?.draft_base64 ?? ''))}>
-                  <Download className="h-4 w-4" /> Download draft
-                </Button>
-              </CardContent>
-            </Card>
+            {report.conflicts.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <AlertTriangle className="h-5 w-5 text-destructive" /> Conflicts and overlaps
+                  </CardTitle>
+                  <CardDescription>Review these in the draft.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {report.conflicts.map((c, i) => (
+                    <div key={i} className="rounded-lg border border-border p-4 text-sm">
+                      <div className="mb-2 flex items-center gap-2">
+                        <Badge variant={c.type === 'overlap' ? 'destructive' : 'secondary'}>{c.type}</Badge>
+                        <span className="text-muted-foreground">“{c.paragraph}”</span>
+                      </div>
+                      <p>
+                        <b>{c.first.cr}</b> ({c.first.author}): {c.first.delete ? `delete “${c.first.delete}” ` : ''}
+                        {c.first.insert ? `insert “${c.first.insert}”` : ''}
+                      </p>
+                      <p>
+                        <b>{c.second.cr}</b> ({c.second.author}): {c.second.delete ? `delete “${c.second.delete}” ` : ''}
+                        {c.second.insert ? `insert “${c.second.insert}”` : ''}
+                      </p>
+                      <p className="mt-2 text-muted-foreground">{c.resolution}</p>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
             )}
 
+
+            <details className="group rounded-lg border border-border" open={report.verification.not_verbatim.length > 0}>
+              <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium">
+                Show full detail: section order, plan, checks, diagrams, decisions and per-request results
+              </summary>
+              <div className="space-y-6 border-t border-border p-4">
             {report.final_order.length > 0 && (
               <Card>
                 <CardHeader>
@@ -615,35 +717,6 @@ export default function App() {
               </Card>
             )}
 
-            {report.conflicts.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <AlertTriangle className="h-5 w-5 text-destructive" /> Conflicts and overlaps
-                  </CardTitle>
-                  <CardDescription>Review these in the draft.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {report.conflicts.map((c, i) => (
-                    <div key={i} className="rounded-lg border border-border p-4 text-sm">
-                      <div className="mb-2 flex items-center gap-2">
-                        <Badge variant={c.type === 'overlap' ? 'destructive' : 'secondary'}>{c.type}</Badge>
-                        <span className="text-muted-foreground">“{c.paragraph}”</span>
-                      </div>
-                      <p>
-                        <b>{c.first.cr}</b> ({c.first.author}): {c.first.delete ? `delete “${c.first.delete}” ` : ''}
-                        {c.first.insert ? `insert “${c.first.insert}”` : ''}
-                      </p>
-                      <p>
-                        <b>{c.second.cr}</b> ({c.second.author}): {c.second.delete ? `delete “${c.second.delete}” ` : ''}
-                        {c.second.insert ? `insert “${c.second.insert}”` : ''}
-                      </p>
-                      <p className="mt-2 text-muted-foreground">{c.resolution}</p>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
 
             <Card className={report.verification.not_verbatim.length ? 'border-destructive/60' : ''}>
               <CardHeader>
@@ -743,70 +816,6 @@ export default function App() {
               </Card>
             )}
 
-            {true && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <FileText className="h-5 w-5 text-primary" /> AI decisions
-                  </CardTitle>
-                  <CardDescription>
-                    The AI only picks one option from a list the tool built. It writes no text; the draft is still produced by the rules.
-                  </CardDescription>
-                  <p className="pt-2 text-sm font-semibold">{report.ai_use?.statement ?? ((report.ai_decisions ?? []).length ? `${report.ai_decisions!.length} recorded` : 'No AI used on this occasion')}</p>
-                </CardHeader>
-                {(report.ai_decisions ?? []).length > 0 && (
-                  <CardContent className="space-y-3">
-                    {report.downloads && (
-                      <Button variant="outline" size="sm" onClick={() => saveFile('ai-decisions.csv', new Blob(['\ufeff' + report.downloads!.ai_decisions_csv], { type: 'text/csv' }))}>
-                        <Download className="h-4 w-4" /> Download AI decisions (CSV)
-                      </Button>
-                    )}
-                    {report.ai_decisions!.map((a, i) => (
-                      <div key={i} className="space-y-2 rounded-lg border border-border p-4 text-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium">{a.cr}{a.kind ? ` · ${a.kind}` : ''}</span>
-                          <Badge variant={a.choice && a.choice !== 'NONE' && a.outcome.startsWith('Accepted') ? 'default' : 'outline'}>
-                            AI chose {a.choice ?? 'nothing valid'}
-                          </Badge>
-                        </div>
-                        <p className="text-muted-foreground">{a.question}</p>
-                        <div>
-                          <p className="text-xs font-medium uppercase text-muted-foreground">What it read from the CR{a.kind === 'diagram placement' ? ' (it cannot see the diagram, only these details)' : ''}</p>
-                          <p className="break-words">Section: {a.cr_section || '(none)'}</p>
-                          <p className="break-words">“{a.cr_sentence}”</p>
-                          {a.changes.map((c, j) => (
-                            <p key={j} className="break-words text-muted-foreground">{c.kind}: “{c.text}”</p>
-                          ))}
-                        </div>
-                        <div>
-                          <p className="text-xs font-medium uppercase text-muted-foreground">Options it was given</p>
-                          <ul className="space-y-1">
-                            {a.options.map((o) => (
-                              <li key={o.id} className={`rounded-md p-2 break-words ${o.id === a.choice ? 'bg-primary/10' : 'bg-muted/50'}`}>
-                                <span className="font-medium">{o.id}</span>
-                                {o.section && <span className="text-muted-foreground"> · {o.section}</span>}
-                                <p>{o.sentence}</p>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div>
-                          <p className="text-xs font-medium uppercase text-muted-foreground">Why</p>
-                          <p className="break-words">{a.reasoning || 'No reasoning returned.'}</p>
-                          <p className="mt-1 break-words text-muted-foreground">{a.outcome}{a.model ? ` (${a.model})` : ''}</p>
-                          {a.raw_reply && (
-                            <details className="mt-1">
-                              <summary className="cursor-pointer text-xs text-muted-foreground">Raw AI reply</summary>
-                              <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-muted/50 p-2 text-xs">{a.raw_reply}</pre>
-                            </details>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </CardContent>
-                )}
-              </Card>
-            )}
 
             <Card>
               <CardHeader>
@@ -890,6 +899,8 @@ export default function App() {
                 ))}
               </CardContent>
             </Card>
+              </div>
+            </details>
           </section>
         )}
       </main>

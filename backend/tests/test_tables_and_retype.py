@@ -75,6 +75,20 @@ def test_sample_cr_pack_merges_fully_with_three_ai_decisions():
         assert needle in text, needle
 
 
+def test_renamed_section_is_flagged_ambiguous_and_the_ai_is_not_asked():
+    from tests import make_ai_sample_cr as m
+    from tests.make_sample_cr import H, edit
+    from tests.test_merge_regressions import docx as mk
+    cr = mk(H("2 Complaints and appeals")
+            + edit("Operators are obliged to notify the committee of incidents within ", "", "ten ", "days.", 20))
+    calls = []
+    out, rep = dm.merge(m.TARGET, [("c.docx", cr)], True, lambda case: calls.append(case) or {"choice": "A", "model": "GPT-4.1"})
+    assert calls == [] and rep["ai_decisions"] == []
+    amb = rep["ambiguous_sections"]
+    assert len(amb) == 1 and amb[0]["candidates"][0]["number"] == "2"
+    assert "ten " not in "".join(_doc(out).itertext())
+
+
 if __name__ == "__main__":
     n = 0
     for k, v in list(globals().items()):

@@ -1594,6 +1594,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
     reports: list[CRReport] = []
     conflicts: list[dict] = []
     ai_decisions: list[dict] = []
+    ambiguous_sections: list[dict] = []
 
     def _heading_of(idx: int) -> str:
         h_ = [x for x in theads if x.idx <= idx]
@@ -1608,9 +1609,34 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         if not key_s:
             return None
         # The CR names its section, so look only inside it. If that section isn't in the target, search everything.
+        # If the CR's number and title point at different target headings (renamed / renumbered), don't guess.
         num_ = _parse_number(cr_head) if cr_head.strip() else None
-        h_sec = (next((x for x in theads if num_ and x.num == num_), None)
-                 or next((x for x in theads if cr_head.strip() and x.text == _norm(cr_head)), None))
+        cr_title = re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", _norm(cr_head)).casefold()
+
+        def _same_title(a: str, b: str) -> bool:
+            a, b = a.casefold(), b.casefold()
+            return bool(a) and bool(b) and (a == b or difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.85)
+
+        h_num = next((x for x in theads if num_ and x.num == num_), None)
+        h_title = next((x for x in theads if cr_title and _same_title(re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", x.text), cr_title)), None)
+        strip_ = lambda t: re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", t)
+        if h_num is not None and cr_title and not _same_title(strip_(h_num.text), cr_title):
+            if True:
+                cands_ = [{"label": "by number", "number": ".".join(map(str, h_num.num)), "heading": h_num.text}]
+                if h_title is not None and h_title.num:
+                    cands_.append({"label": "by title", "number": ".".join(map(str, h_title.num)), "heading": h_title.text})
+                elif h_title is not None:
+                    cands_.append({"label": "by title", "number": "", "heading": h_title.text})
+                why_ = ("The CR's section number and title point at different target headings; the edit was not placed and no AI was asked."
+                        if h_title is not None else
+                        "The CR's section number exists in the target but its title differs (renamed or renumbered); the edit was not placed and no AI was asked.")
+                ambiguous_sections.append({"cr": name, "cr_section": cr_head, "cr_sentence": otext,
+                                           "changes": [{"kind": "insertion" if sg.kind == "ins" else "deletion", "text": sg.text.replace(OPAQUE, "")}
+                                                       for sg in segs if sg.kind != "plain"],
+                                           "candidates": cands_, "outcome": why_ + " A person must confirm the section."})
+                dec(name, "section ambiguous", _preview(otext), "Section ambiguous", why_)
+                return None
+        h_sec = h_num or h_title or next((x for x in theads if cr_head.strip() and x.text == _norm(cr_head)), None)
         in_section = h_sec is not None
         pool = range(h_sec.idx + 1, _section_end(theads, h_sec, len(tparas))) if in_section else range(len(tnorm_full))
         scored = []
@@ -2466,6 +2492,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         "requests": [r.__dict__ for r in reports],
         "conflicts": conflicts,
         "ai_decisions": ai_decisions,
+        "ambiguous_sections": ambiguous_sections,
         "ai_use": {"used": bool(ai_decisions), "count": len(ai_decisions),
                    "statement": "No AI used on this occasion" if not ai_decisions else
                    f"AI was used {len(ai_decisions)} time{'s' if len(ai_decisions) != 1 else ''} in this merge"},

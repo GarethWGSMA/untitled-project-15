@@ -224,11 +224,24 @@ function AiCard({ a }: { a: AiDecision }) {
 function SectionReview({ report }: { report: Report }) {
   const groups = groupBySection(report.requests.flatMap((r) => r.changes));
   const ai = report.ai_decisions ?? [];
-  const matches = (g: Group, a: AiDecision) =>
-    g.items.some((c) => c.cr === a.cr && (a.changes ?? []).some((x) => x.text && c.text && x.text.trim() === c.text.trim()));
-  const placed = new Set<AiDecision>();
-  groups.forEach((g) => ai.forEach((a) => { if (matches(g, a)) placed.add(a); }));
-  const loose = ai.filter((a) => !placed.has(a));
+  const clauseFrom = (t?: string) => (t ? (CLAUSE_RE.exec(t)?.[1] ?? '') : '');
+  // 1) same CR + same change text; 2) clause of the paragraph the AI chose; 3) the CR's own section; 4) unnumbered.
+  const attach = new Map<string, AiDecision[]>();
+  const put = (clause: string, a: AiDecision) => attach.set(clause, [...(attach.get(clause) ?? []), a]);
+  for (const a of ai) {
+    const hit = groups.find((g) =>
+      g.items.some((c) => c.cr === a.cr && (a.changes ?? []).some((x) => x.text && c.text && x.text.trim() === c.text.trim())));
+    if (hit) { put(hit.clause, a); continue; }
+    const chosen = a.options.find((o) => o.id === a.choice);
+    put(clauseFrom(chosen?.section) || clauseFrom(a.cr_section) || '', a);
+  }
+  for (const clause of attach.keys()) {
+    if (!groups.some((g) => g.clause === clause)) {
+      const o = ai.find((a) => (attach.get(clause) ?? []).includes(a));
+      groups.push({ clause, title: (o?.cr_section ?? '').replace(CLAUSE_RE, '').trim(), items: [] });
+    }
+  }
+  groups.sort((x, y) => naturalCompare(x.clause, y.clause));
   return (
     <Card>
       <CardHeader>
@@ -247,14 +260,14 @@ function SectionReview({ report }: { report: Report }) {
       </CardHeader>
       <CardContent className="space-y-4">
         {groups.map((g) => {
-          const aiHere = ai.filter((a) => matches(g, a));
+          const aiHere = attach.get(g.clause) ?? [];
           return (
             <section key={g.clause || 'none'} className="overflow-hidden rounded-lg border border-border">
               <h3 className="flex flex-wrap items-baseline gap-3 border-b border-border bg-muted/50 px-4 py-2 text-base font-semibold">
                 <span className="font-mono text-primary">{g.clause ? `Clause ${g.clause}` : 'Unnumbered text'}</span>
                 {g.title && <span className="text-sm font-normal text-muted-foreground">{g.title}</span>}
                 <span className="ml-auto flex gap-2">
-                  <Badge variant="secondary">{g.items.length} change{g.items.length === 1 ? '' : 's'}</Badge>
+                  {g.items.length > 0 && <Badge variant="secondary">{g.items.length} change{g.items.length === 1 ? '' : 's'}</Badge>}
                   {aiHere.length > 0 && <Badge>AI helped</Badge>}
                 </span>
               </h3>
@@ -280,12 +293,6 @@ function SectionReview({ report }: { report: Report }) {
             </section>
           );
         })}
-        {loose.length > 0 && (
-          <section className="overflow-hidden rounded-lg border border-border">
-            <h3 className="border-b border-border bg-muted/50 px-4 py-2 text-base font-semibold">Other AI decisions</h3>
-            {loose.map((a, i) => <AiCard key={i} a={a} />)}
-          </section>
-        )}
       </CardContent>
     </Card>
   );

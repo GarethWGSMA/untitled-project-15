@@ -1607,8 +1607,15 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         key_s = _norm(otext)
         if not key_s:
             return None
+        # The CR names its section, so look only inside it. If that section isn't in the target, search everything.
+        num_ = _parse_number(cr_head) if cr_head.strip() else None
+        h_sec = (next((x for x in theads if num_ and x.num == num_), None)
+                 or next((x for x in theads if cr_head.strip() and x.text == _norm(cr_head)), None))
+        in_section = h_sec is not None
+        pool = range(h_sec.idx + 1, _section_end(theads, h_sec, len(tparas))) if in_section else range(len(tnorm_full))
         scored = []
-        for j_, t_ in enumerate(tnorm_full):
+        for j_ in pool:
+            t_ = tnorm_full[j_]
             if not t_:
                 continue
             sm_ = difflib.SequenceMatcher(None, key_s, t_, autojunk=False)
@@ -1618,10 +1625,14 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
             if r_ >= 0.3:
                 scored.append((r_, j_))
         scored.sort(reverse=True)
-        cands = [j_ for _, j_ in scored[:3]]
+        small = in_section and len([j_ for j_ in pool if tnorm_full[j_]]) <= 8
+        if small:  # a small section: offer every paragraph in it, in document order
+            cands = [j_ for j_ in pool if tnorm_full[j_]]
+        else:
+            cands = [j_ for _, j_ in scored[:3]]
         if not cands:
             return None
-        labels = "ABC"
+        labels = "ABCDEFGH"
         options = [{"id": labels[k], "section": _heading_of(j_), "sentence": ttext[j_].replace(OPAQUE, ""),
                     "paragraph_index": j_} for k, j_ in enumerate(cands)]
         changes = [{"kind": "insertion" if sg.kind == "ins" else "deletion", "text": sg.text.replace(OPAQUE, "")}
@@ -1641,7 +1652,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
             rec["outcome"] = f"AI unavailable ({ans['error']}); the edit was not placed."
         elif choice in allowed:
             pick = allowed[choice]
-            rec["outcome"] = "Accepted: the rules could not place this edit, so the AI chose the paragraph. The CR's own tracked text goes there; the AI wrote nothing."
+            rec["outcome"] = ("Accepted: " if in_section else "Accepted (the CR's section was not found in the target, so the whole document was searched): ") + "the rules could not place this edit, so the AI chose the paragraph. The CR's own tracked text goes there; the AI wrote nothing."
         elif choice == "NONE":
             rec["outcome"] = "No candidate chosen: the edit was not placed and is listed as not applied."
         else:

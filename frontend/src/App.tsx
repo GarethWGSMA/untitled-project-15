@@ -41,7 +41,7 @@ type Conflict = {
   second: { cr: string; author?: string; delete?: string; insert?: string };
   resolution: string;
 };
-type Change = { section?: string; cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
+type Change = { section_rule?: string; section?: string; cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
 type AuthorSummary = { author: string; files: string[]; insertions: number; deletions: number };
 type Added = {
   cr: string; kind: 'new_section' | 'extra_text'; heading: string | null;
@@ -79,7 +79,13 @@ type AiDecision = {
   options: { id: string; section: string; sentence: string }[];
   choice: string | null; reasoning: string; model: string; outcome: string;
 };
+type Ambiguous = {
+  cr: string; cr_section: string; cr_sentence: string; rule: string; outcome: string;
+  changes: { kind: string; text: string }[];
+  candidates: { label: string; number: string; heading: string }[];
+};
 type Report = {
+  ambiguous_sections?: Ambiguous[];
   ai_decisions?: AiDecision[];
   ai_use?: { used: boolean; count: number; statement: string };
   engine?: { version: string; loaded_at: string };
@@ -241,6 +247,12 @@ function SectionReview({ report }: { report: Report }) {
       groups.push({ clause, title: (o?.cr_section ?? '').replace(CLAUSE_RE, '').trim(), items: [] });
     }
   }
+  const amb = new Map<string, Ambiguous[]>();
+  for (const x of report.ambiguous_sections ?? []) {
+    const clause = clauseFrom(x.cr_section);
+    amb.set(clause, [...(amb.get(clause) ?? []), x]);
+    if (!groups.some((g) => g.clause === clause)) groups.push({ clause, title: x.cr_section.replace(CLAUSE_RE, '').trim(), items: [] });
+  }
   groups.sort((x, y) => naturalCompare(x.clause, y.clause));
   return (
     <Card>
@@ -261,6 +273,7 @@ function SectionReview({ report }: { report: Report }) {
       <CardContent className="space-y-4">
         {groups.map((g) => {
           const aiHere = attach.get(g.clause) ?? [];
+          const ambHere = amb.get(g.clause) ?? [];
           return (
             <section key={g.clause || 'none'} className="overflow-hidden rounded-lg border border-border">
               <h3 className="flex flex-wrap items-baseline gap-3 border-b border-border bg-muted/50 px-4 py-2 text-base font-semibold">
@@ -269,6 +282,7 @@ function SectionReview({ report }: { report: Report }) {
                 <span className="ml-auto flex gap-2">
                   {g.items.length > 0 && <Badge variant="secondary">{g.items.length} change{g.items.length === 1 ? '' : 's'}</Badge>}
                   {aiHere.length > 0 && <Badge>AI helped</Badge>}
+                  {ambHere.length > 0 && <Badge variant="destructive">Section ambiguous</Badge>}
                 </span>
               </h3>
               <ul className="divide-y divide-border">
@@ -282,13 +296,29 @@ function SectionReview({ report }: { report: Report }) {
                         {c.text}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {c.author} · {c.cr}{c.date ? ` · ${new Date(c.date).toLocaleDateString()}` : ''}
+                        {c.author} · {c.cr}{c.section_rule ? ` · section found by: ${c.section_rule}` : ''}{c.date ? ` · ${new Date(c.date).toLocaleDateString()}` : ''}
                         {c.paragraph && !/^New /.test(c.paragraph) ? ` · in: “${c.paragraph}”` : c.paragraph ? ` · ${c.paragraph.toLowerCase()}` : ''}
                       </p>
                     </div>
                   </li>
                 ))}
               </ul>
+              {ambHere.map((x, i) => (
+                <div key={i} className="space-y-2 border-t border-border bg-destructive/5 px-4 py-3 text-sm">
+                  <p className="flex items-center gap-2 font-medium"><AlertTriangle className="h-4 w-4 text-destructive" /> Section ambiguous · {x.cr} · {x.rule}</p>
+                  <p className="break-words">“{x.cr_sentence}”</p>
+                  {x.changes.map((c, j) => <p key={j} className="break-words text-muted-foreground">{c.kind}: “{c.text}”</p>)}
+                  <p className="text-xs font-medium uppercase text-muted-foreground">The CR says “{x.cr_section}”. Target headings it could mean:</p>
+                  <ul className="space-y-1">
+                    {x.candidates.map((c, j) => (
+                      <li key={j} className="rounded-md border border-border bg-background p-2">
+                        <span className="font-semibold">{c.label}</span> · {c.number ? `section ${c.number} · ` : ''}{c.heading}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-muted-foreground">{x.outcome}</p>
+                </div>
+              ))}
               {aiHere.map((a, i) => <AiCard key={i} a={a} />)}
             </section>
           );

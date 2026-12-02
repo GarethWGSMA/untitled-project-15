@@ -89,19 +89,39 @@ def test_renamed_section_is_flagged_ambiguous_and_the_ai_is_not_asked():
     assert "ten " not in "".join(_doc(out).itertext())
 
 
-def test_bold_numbered_heading_without_heading_style_sets_the_section():
+def _two_level_target():
     from tests import make_ai_sample_cr as m
+    from tests.make_sample_cr import p
+    from tests.test_merge_regressions import docx as mk
+    return mk(m.H("1 Meetings") + p("1.1\tAn unrelated clause.") + m.H("2 Reporting")
+              + p("2.1 Reporting rules", "Heading2")
+              + p("2.1.1\tThe operator shall report every incident to the committee within thirty days of discovery.")
+              + p("2.1.2\tEach member must pay the annual subscription fee before the end of the first quarter."))
+
+
+def test_bold_numbered_heading_without_heading_style_sets_the_section():
     from tests.make_sample_cr import edit, p
     from tests.test_merge_regressions import docx as mk
-    tgt = mk(m.H("2 Reporting and membership")
-             + p("2.1\tThe operator shall report every incident to the committee within thirty days of discovery.")
-             + p("2.2\tEach member must pay the annual subscription fee before the end of the first quarter."))
-    # the CR's section heading is a plain bold-looking paragraph, no Heading style
-    cr = mk(p("2.1 Reporting and membership")
+    cr = mk(p("2.1 Reporting rules")  # no Heading style
             + edit("Operators are obliged to notify the committee of incidents within ", "", "ten ", "days.", 20))
     seen = []
-    dm.merge(tgt, [("c.docx", cr)], True, lambda case: seen.append(case) or {"choice": "A", "model": "GPT-4.1"})
+    out, rep = dm.merge(_two_level_target(), [("c.docx", cr)], True, lambda case: seen.append(case) or {"choice": "A", "model": "GPT-4.1"})
     assert seen and seen[0]["cr_section"].startswith("2.1"), seen
+    assert rep["requests"][0]["changes"][0]["section_rule"] == "Numbered heading text (no Heading style)"
+    assert rep["ambiguous_sections"] == []
+
+
+def test_title_only_section_match_goes_to_review_and_is_not_placed():
+    from tests.make_sample_cr import edit, p
+    from tests.test_merge_regressions import docx as mk
+    cr = mk(p("7.9 Reporting rules")  # number not in the target, title matches
+            + edit("Operators are obliged to notify the committee of incidents within ", "", "ten ", "days.", 20))
+    calls = []
+    out, rep = dm.merge(_two_level_target(), [("c.docx", cr)], True, lambda case: calls.append(case) or {"choice": "A"})
+    amb = rep["ambiguous_sections"]
+    assert calls == [] and len(amb) == 1 and amb[0]["rule"] == "title only"
+    assert amb[0]["candidates"][0]["label"] == "by title"
+    assert "ten " not in "".join(_doc(out).itertext())
 
 
 if __name__ == "__main__":

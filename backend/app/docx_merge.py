@@ -1277,6 +1277,18 @@ def _reconcile(croot, cparas, front_end, rep, name, dec) -> None:
     rep.reconciliation = rec
 
 # ---------------------------------------------------------------- the merger
+class _RuleList(list):
+    """rep.changes: stamps every appended change with the rule that found its CR section."""
+    def __init__(self, ref):
+        super().__init__()
+        self.ref = ref
+
+    def append(self, item):
+        if isinstance(item, dict) and "section_rule" not in item:
+            item["section_rule"] = self.ref[0]
+        super().append(item)
+
+
 @dataclass
 class CRReport:
     name: str
@@ -1600,6 +1612,44 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         h_ = [x for x in theads if x.idx <= idx]
         return _preview(_visible_text(tparas[h_[-1].idx]), 90) if h_ else ""
 
+    def _title_same(a: str, b: str) -> bool:
+        a, b = a.casefold(), b.casefold()
+        return bool(a) and bool(b) and (a == b or difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.85)
+
+    def _section_ambiguous(name: str, otext: str, segs, cr_head: str) -> bool:
+        """True (and the edit is queued for a person) when the CR's section cannot be trusted:
+        (a) its number exists in the target but with a different title, or
+        (b) its number is not in the target and only the title matches ("title-only")."""
+        if not cr_head.strip():
+            return False
+        num_ = _parse_number(cr_head)
+        strip_ = lambda t: re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", t)
+        cr_title = strip_(_norm(cr_head)).casefold()
+        if not num_ or not cr_title:
+            return False
+        h_num = next((x for x in theads if x.num == num_), None)
+        h_title = next((x for x in theads if _title_same(strip_(x.text), cr_title)), None)
+        if h_num is not None and _title_same(strip_(h_num.text), cr_title):
+            return False  # number and title agree
+        if h_num is None and h_title is None:
+            return False  # nothing to compare: the whole-document fallback applies
+        cand = lambda label, h: {"label": label, "number": ".".join(map(str, h.num)) if h.num else "", "heading": h.text}
+        cands_ = ([cand("by number", h_num)] if h_num is not None else []) + ([cand("by title", h_title)] if h_title is not None else [])
+        if h_num is None:
+            rule_, why_ = "title only", "The CR's section number is not in the target; only the title matches (title-only match)."
+        elif h_title is not None:
+            rule_, why_ = "number and title disagree", "The CR's section number and title point at different target headings."
+        else:
+            rule_, why_ = "number and title disagree", "The CR's section number exists in the target but its title differs (renamed or renumbered)."
+        if not any(x["cr"] == name and x["cr_sentence"] == otext for x in ambiguous_sections):
+            ambiguous_sections.append({
+                "cr": name, "cr_section": cr_head, "cr_sentence": otext, "rule": rule_,
+                "changes": [{"kind": "insertion" if sg.kind == "ins" else "deletion", "text": sg.text.replace(OPAQUE, "")}
+                            for sg in segs if sg.kind != "plain"],
+                "candidates": cands_, "outcome": why_ + " The edit was not placed and no AI was asked. A person must confirm the section."})
+            dec(name, "section ambiguous", _preview(otext), "Section ambiguous", why_)
+        return True
+
     def _ai_pick(name: str, otext: str, segs, cr_head: str) -> int | None:
         """Ask the judge which target paragraph an unmatched edit belongs to. Returns an index only if the
         answer is one of the candidate ids the code offered; anything else is ignored and recorded."""
@@ -1608,34 +1658,12 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         key_s = _norm(otext)
         if not key_s:
             return None
-        # The CR names its section, so look only inside it. If that section isn't in the target, search everything.
-        # If the CR's number and title point at different target headings (renamed / renumbered), don't guess.
+        if _section_ambiguous(name, otext, segs, cr_head):
+            return None
         num_ = _parse_number(cr_head) if cr_head.strip() else None
         cr_title = re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", _norm(cr_head)).casefold()
-
-        def _same_title(a: str, b: str) -> bool:
-            a, b = a.casefold(), b.casefold()
-            return bool(a) and bool(b) and (a == b or difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.85)
-
         h_num = next((x for x in theads if num_ and x.num == num_), None)
-        h_title = next((x for x in theads if cr_title and _same_title(re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", x.text), cr_title)), None)
-        strip_ = lambda t: re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", t)
-        if h_num is not None and cr_title and not _same_title(strip_(h_num.text), cr_title):
-            if True:
-                cands_ = [{"label": "by number", "number": ".".join(map(str, h_num.num)), "heading": h_num.text}]
-                if h_title is not None and h_title.num:
-                    cands_.append({"label": "by title", "number": ".".join(map(str, h_title.num)), "heading": h_title.text})
-                elif h_title is not None:
-                    cands_.append({"label": "by title", "number": "", "heading": h_title.text})
-                why_ = ("The CR's section number and title point at different target headings; the edit was not placed and no AI was asked."
-                        if h_title is not None else
-                        "The CR's section number exists in the target but its title differs (renamed or renumbered); the edit was not placed and no AI was asked.")
-                ambiguous_sections.append({"cr": name, "cr_section": cr_head, "cr_sentence": otext,
-                                           "changes": [{"kind": "insertion" if sg.kind == "ins" else "deletion", "text": sg.text.replace(OPAQUE, "")}
-                                                       for sg in segs if sg.kind != "plain"],
-                                           "candidates": cands_, "outcome": why_ + " A person must confirm the section."})
-                dec(name, "section ambiguous", _preview(otext), "Section ambiguous", why_)
-                return None
+        h_title = next((x for x in theads if cr_title and _title_same(re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", x.text), cr_title)), None)
         h_sec = h_num or h_title or next((x for x in theads if cr_head.strip() and x.text == _norm(cr_head)), None)
         in_section = h_sec is not None
         pool = range(h_sec.idx + 1, _section_end(theads, h_sec, len(tparas))) if in_section else range(len(tnorm_full))
@@ -1885,6 +1913,8 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
 
     for name, data in change_requests:
         rep = CRReport(name)
+        rule_ref = [""]  # which rule found the CR's current section (stamped on every change)
+        rep.changes = _RuleList(rule_ref)
         reports.append(rep)
         try:
             cz = zipfile.ZipFile(io.BytesIO(data))
@@ -2026,10 +2056,12 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
             visible = _visible_text(cp)
             if heading_style(cp) and (otext.strip() or visible.strip()):
                 cr_heading = otext if otext.strip() else visible
+                rule_ref[0] = "Heading style"
             elif _heading_like(cp, visible) and _parse_number(visible) and (otext.strip() or visible.strip()):
                 # Fallback: not Heading-styled (e.g. bold "5.2.1 Title"), but it looks like a numbered heading.
                 # A real Heading style above always wins because it is checked first.
                 cr_heading = otext if otext.strip() else visible
+                rule_ref[0] = "Numbered heading text (no Heading style)"
             if re.match(r"\s*(?:Annex\s+[A-Z]|[A-Z]?\d+)(?:\.\d+)*(?=[\s.)]|$)", visible):
                 cr_clause = visible.replace(OPAQUE, "").strip()
             mark_ins = cp.find(f"{q('pPr')}/{q('rPr')}/{q('ins')}") is not None
@@ -2091,7 +2123,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
 
             m = forced_m if forced_m is not None else _match(otext, index, tnorm_full, cursor, fuzzy=True)
             how = "" if forced_m is None else "paragraph position (split paragraph)"
-            if m is None:
+            if m is None and not _section_ambiguous(name, otext, segs, cr_heading):
                 m = _match_in_section(otext, [sg.text for sg in segs if sg.kind == "del"], cr_heading)
                 how = "section context"
             similar = None

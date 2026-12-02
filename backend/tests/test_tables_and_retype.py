@@ -145,6 +145,20 @@ def test_a_similar_paragraph_in_another_section_does_not_beat_the_one_in_the_cr_
     assert ch["target_rule"] == "exact text match in the CR's section", ch["target_rule"]
 
 
+def test_identical_paragraphs_in_the_same_section_are_flagged_as_possible_duplicates():
+    from tests.make_sample_cr import H, edit, p
+    from tests.test_merge_regressions import docx as mk
+    same = "The operator shall keep the logs for a period of ninety days after the incident."
+    tgt = mk(H("1 Meetings") + p(same) + p(same) + H("2 Other") + p(same))
+    cr = mk(H("1 Meetings") + edit("The operator shall keep the logs for a period of ", "ninety", "sixty", " days after the incident.", 10))
+    out, rep = dm.merge(tgt, [("c.docx", cr)], True, None)
+    assert rep["requests"][0]["changes"][0]["duplicate_candidates"] == 2  # two in section 1; the copy in section 2 is not counted
+    # a unique paragraph is not flagged
+    tgt2 = mk(H("1 Meetings") + p(same) + H("2 Other") + p(same))
+    out, rep = dm.merge(tgt2, [("c.docx", cr)], True, None)
+    assert "duplicate_candidates" not in rep["requests"][0]["changes"][0]
+
+
 if __name__ == "__main__":
     n = 0
     for k, v in list(globals().items()):

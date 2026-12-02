@@ -2145,6 +2145,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                 continue
 
             scope = ""
+            win_ = None
             m = forced_m
             if m is None:
                 win_ = _section_window(cr_heading)  # look inside the CR's own section first
@@ -2220,8 +2221,14 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                                       "section": cr_clause or cr_heading})
             meth = how or (("exact text match" if _norm(otext) == tnorm_full[m] else "close text match (at least 80% similar)")
                            + (scope or " in the whole document"))
+            n_same = 0  # identical paragraphs the edit could equally belong to (same search area)
+            if not how and _norm(otext) == tnorm_full[m]:
+                same_ = index.get(_norm(otext), [])
+                n_same = len([i for i in same_ if (win_ is None or not scope or i in win_)])
             for ch_ in merged_ch:
                 ch_.pop("_closed", None)
+                if n_same > 1:
+                    ch_["duplicate_candidates"] = n_same
                 ch_["target_rule"] = meth  # which rule located the place in the target
                 ch_["target_section"] = _heading_of(m)
                 ch_["target_paragraph"] = _preview(ttext[m].replace(OPAQUE, ""), 90)

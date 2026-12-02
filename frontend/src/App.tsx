@@ -41,7 +41,7 @@ type Conflict = {
   second: { cr: string; author?: string; delete?: string; insert?: string };
   resolution: string;
 };
-type Change = { target_rule?: string; target_section?: string; target_paragraph?: string; section_rule?: string; section?: string; cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
+type Change = { duplicate_candidates?: number; target_rule?: string; target_section?: string; target_paragraph?: string; section_rule?: string; section?: string; cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
 type AuthorSummary = { author: string; files: string[]; insertions: number; deletions: number };
 type Added = {
   cr: string; kind: 'new_section' | 'extra_text'; heading: string | null;
@@ -307,6 +307,11 @@ function SectionReview({ report }: { report: Report }) {
                         Target section: <span className="font-medium text-foreground">{c.target_section || '(new text, see Added sections)'}</span>
                         {' · '}located by: <span className="font-medium text-foreground">{c.target_rule || 'not recorded (new text is placed by section numbering)'}</span>
                       </p>
+                      {(c.duplicate_candidates ?? 0) > 1 && (
+                        <p className="flex items-center gap-1.5 text-xs font-medium text-destructive">
+                          <AlertTriangle className="h-3.5 w-3.5" /> Possible duplicate: {c.duplicate_candidates} identical paragraphs matched, the first was used. Check this one.
+                        </p>
+                      )}
                     </div>
                   </li>
                 ))}

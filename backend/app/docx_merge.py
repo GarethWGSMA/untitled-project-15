@@ -2026,6 +2026,10 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
             visible = _visible_text(cp)
             if heading_style(cp) and (otext.strip() or visible.strip()):
                 cr_heading = otext if otext.strip() else visible
+            elif _heading_like(cp, visible) and _parse_number(visible) and (otext.strip() or visible.strip()):
+                # Fallback: not Heading-styled (e.g. bold "5.2.1 Title"), but it looks like a numbered heading.
+                # A real Heading style above always wins because it is checked first.
+                cr_heading = otext if otext.strip() else visible
             if re.match(r"\s*(?:Annex\s+[A-Z]|[A-Z]?\d+)(?:\.\d+)*(?=[\s.)]|$)", visible):
                 cr_clause = visible.replace(OPAQUE, "").strip()
             mark_ins = cp.find(f"{q('pPr')}/{q('rPr')}/{q('ins')}") is not None

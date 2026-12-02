@@ -89,6 +89,21 @@ def test_renamed_section_is_flagged_ambiguous_and_the_ai_is_not_asked():
     assert "ten " not in "".join(_doc(out).itertext())
 
 
+def test_bold_numbered_heading_without_heading_style_sets_the_section():
+    from tests import make_ai_sample_cr as m
+    from tests.make_sample_cr import edit, p
+    from tests.test_merge_regressions import docx as mk
+    tgt = mk(m.H("2 Reporting and membership")
+             + p("2.1\tThe operator shall report every incident to the committee within thirty days of discovery.")
+             + p("2.2\tEach member must pay the annual subscription fee before the end of the first quarter."))
+    # the CR's section heading is a plain bold-looking paragraph, no Heading style
+    cr = mk(p("2.1 Reporting and membership")
+            + edit("Operators are obliged to notify the committee of incidents within ", "", "ten ", "days.", 20))
+    seen = []
+    dm.merge(tgt, [("c.docx", cr)], True, lambda case: seen.append(case) or {"choice": "A", "model": "GPT-4.1"})
+    assert seen and seen[0]["cr_section"].startswith("2.1"), seen
+
+
 if __name__ == "__main__":
     n = 0
     for k, v in list(globals().items()):

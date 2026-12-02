@@ -296,8 +296,12 @@ function SectionReview({ report }: { report: Report }) {
                         {c.text}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {c.author} · {c.cr}{c.section_rule ? ` · section found by: ${c.section_rule}` : ''}{c.date ? ` · ${new Date(c.date).toLocaleDateString()}` : ''}
+                        {c.author} · {c.cr}{c.date ? ` · ${new Date(c.date).toLocaleDateString()}` : ''}
                         {c.paragraph && !/^New /.test(c.paragraph) ? ` · in: “${c.paragraph}”` : c.paragraph ? ` · ${c.paragraph.toLowerCase()}` : ''}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        CR section: <span className="font-medium text-foreground">{c.section || '(none)'}</span>
+                        {' · '}found by: <span className="font-medium text-foreground">{c.section_rule || 'no heading found before this change'}</span>
                       </p>
                     </div>
                   </li>

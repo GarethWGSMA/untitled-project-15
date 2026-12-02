@@ -420,6 +420,9 @@ export default function App() {
               <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/sample-change-requests.zip" download>
                 <Download className="h-4 w-4" /> Change requests (.zip)
               </a>
+              <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href="/test-files/CR-template.docx" download>
+                <Download className="h-4 w-4" /> CR template (.docx)
+              </a>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <Button variant="ghost" size="sm" onClick={checkAi} disabled={aiCheck === 'running'}>

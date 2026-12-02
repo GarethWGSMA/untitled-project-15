@@ -124,6 +124,15 @@ def test_title_only_section_match_goes_to_review_and_is_not_placed():
     assert "ten " not in "".join(_doc(out).itertext())
 
 
+def test_each_placed_change_records_the_rule_and_target_section():
+    from tests import make_ai_sample_cr as m
+    out, rep = dm.merge(m.TARGET, [("c.docx", m.CR)], True, lambda case: {"choice": "A", "model": "GPT-4.1"})
+    ch = [c for c in rep["requests"][0]["changes"] if c.get("target_rule")]
+    assert ch and all(c["target_section"] for c in ch)
+    rules = {c["target_rule"] for c in ch}
+    assert "AI-assisted choice among candidates" in rules and any("text match" in r for r in rules), rules
+
+
 if __name__ == "__main__":
     n = 0
     for k, v in list(globals().items()):

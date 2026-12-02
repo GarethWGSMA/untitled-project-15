@@ -2186,8 +2186,12 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     merged_ch.append({"cr": name, "kind": sg.kind, "author": who, "date": sg.date, "text": txt_,
                                       "paragraph": _preview(otext or "".join(x.text for x in segs)),
                                       "section": cr_clause or cr_heading})
+            meth = how or ("exact text match" if _norm(otext) == tnorm_full[m] else "close text match (at least 80% similar)")
             for ch_ in merged_ch:
                 ch_.pop("_closed", None)
+                ch_["target_rule"] = meth  # which rule located the place in the target
+                ch_["target_section"] = _heading_of(m)
+                ch_["target_paragraph"] = _preview(ttext[m].replace(OPAQUE, ""), 90)
                 rep.changes.append(ch_)
 
             rep.insertions += sum(1 for sg in segs if sg.kind == "ins")
@@ -2197,7 +2201,6 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
             if how:
                 rep.notes.append(f"Matched by {how}: “{_preview(otext)}” → “{_preview(ttext[m])}”")
             cursor = m
-            meth = how or ("exact text match" if _norm(otext) == tnorm_full[m] else "close text match (at least 80% similar)")
             ok, bad = _map_edits(edits_from_segments(segs, name), otext, ttext[m])
             if ok:
                 fin_expect.setdefault(m, []).append((name, visible))

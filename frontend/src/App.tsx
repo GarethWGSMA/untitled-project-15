@@ -41,7 +41,7 @@ type Conflict = {
   second: { cr: string; author?: string; delete?: string; insert?: string };
   resolution: string;
 };
-type Change = { section_rule?: string; section?: string; cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
+type Change = { target_rule?: string; target_section?: string; target_paragraph?: string; section_rule?: string; section?: string; cr: string; kind: 'ins' | 'del'; author: string; date: string; text: string; paragraph: string };
 type AuthorSummary = { author: string; files: string[]; insertions: number; deletions: number };
 type Added = {
   cr: string; kind: 'new_section' | 'extra_text'; heading: string | null;
@@ -302,6 +302,10 @@ function SectionReview({ report }: { report: Report }) {
                       <p className="text-xs text-muted-foreground">
                         CR section: <span className="font-medium text-foreground">{c.section || '(none)'}</span>
                         {' · '}found by: <span className="font-medium text-foreground">{c.section_rule || 'no heading found before this change'}</span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Target section: <span className="font-medium text-foreground">{c.target_section || '(new text, see Added sections)'}</span>
+                        {' · '}located by: <span className="font-medium text-foreground">{c.target_rule || 'not recorded (new text is placed by section numbering)'}</span>
                       </p>
                     </div>
                   </li>

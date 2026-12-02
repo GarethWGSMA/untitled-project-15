@@ -1323,16 +1323,21 @@ def _read_comments(z: zipfile.ZipFile) -> list[dict]:
     return out
 
 
-def _match(text: str, index: dict[str, list[int]], tnorm: list[str], cursor: int, fuzzy: bool) -> int | None:
+def _match(text: str, index: dict[str, list[int]], tnorm: list[str], cursor: int, fuzzy: bool,
+           window: range | None = None) -> int | None:
+    """Find the target paragraph for CR text. With a window, only paragraphs inside that range are considered."""
     key = _norm(text)
     cands = index.get(key)
+    if cands and window is not None:
+        cands = [i for i in cands if i in window]
     if cands:
         after = [i for i in cands if i > cursor]
         return after[0] if after else cands[0]
     if not fuzzy or len(key) < 12:
         return None
     best, best_r = None, 0.8
-    for i, t in enumerate(tnorm):
+    for i in (window if window is not None else range(len(tnorm))):
+        t = tnorm[i]
         if not t:
             continue
         sm = difflib.SequenceMatcher(None, key, t, autojunk=False)
@@ -1615,6 +1620,24 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
     def _title_same(a: str, b: str) -> bool:
         a, b = a.casefold(), b.casefold()
         return bool(a) and bool(b) and (a == b or difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.85)
+
+    def _section_window(cr_head: str) -> range | None:
+        """Paragraph range of the target section the CR names, or None when it is not found or number and title
+        disagree (then the whole document is searched, as before)."""
+        if not cr_head.strip():
+            return None
+        strip_ = lambda t: re.sub(r"^\s*\d+(?:\.\d+)*\.?[\s\t]*", "", t)
+        num_ = _parse_number(cr_head)
+        cr_title = strip_(_norm(cr_head)).casefold()
+        h_ = next((x for x in theads if num_ and x.num == num_), None)
+        if h_ is not None:
+            if cr_title and not _title_same(strip_(h_.text), cr_title):
+                return None
+        elif not num_ and cr_title:
+            h_ = next((x for x in theads if _title_same(strip_(x.text), cr_title)), None)
+        if h_ is None:
+            return None
+        return range(h_.idx + 1, _section_end(theads, h_, len(tparas)))
 
     def _section_ambiguous(name: str, otext: str, segs, cr_head: str) -> bool:
         """True (and the edit is queued for a person) when the CR's section cannot be trusted:
@@ -2121,7 +2144,16 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                         flush_group()  # back in existing text: the new block is over
                 continue
 
-            m = forced_m if forced_m is not None else _match(otext, index, tnorm_full, cursor, fuzzy=True)
+            scope = ""
+            m = forced_m
+            if m is None:
+                win_ = _section_window(cr_heading)  # look inside the CR's own section first
+                if win_ is not None:
+                    m = _match(otext, index, tnorm_full, cursor, fuzzy=True, window=win_)
+                    if m is not None:
+                        scope = " in the CR's section"
+                if m is None:
+                    m = _match(otext, index, tnorm_full, cursor, fuzzy=True)  # fall back to the whole document
             how = "" if forced_m is None else "paragraph position (split paragraph)"
             if m is None and not _section_ambiguous(name, otext, segs, cr_heading):
                 m = _match_in_section(otext, [sg.text for sg in segs if sg.kind == "del"], cr_heading)
@@ -2186,7 +2218,8 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     merged_ch.append({"cr": name, "kind": sg.kind, "author": who, "date": sg.date, "text": txt_,
                                       "paragraph": _preview(otext or "".join(x.text for x in segs)),
                                       "section": cr_clause or cr_heading})
-            meth = how or ("exact text match" if _norm(otext) == tnorm_full[m] else "close text match (at least 80% similar)")
+            meth = how or (("exact text match" if _norm(otext) == tnorm_full[m] else "close text match (at least 80% similar)")
+                           + (scope or " in the whole document"))
             for ch_ in merged_ch:
                 ch_.pop("_closed", None)
                 ch_["target_rule"] = meth  # which rule located the place in the target

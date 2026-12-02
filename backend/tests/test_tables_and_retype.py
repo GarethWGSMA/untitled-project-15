@@ -133,6 +133,18 @@ def test_each_placed_change_records_the_rule_and_target_section():
     assert "AI-assisted choice among candidates" in rules and any("text match" in r for r in rules), rules
 
 
+def test_a_similar_paragraph_in_another_section_does_not_beat_the_one_in_the_cr_section():
+    from tests.make_sample_cr import H, edit, p
+    from tests.test_merge_regressions import docx as mk
+    same = "The operator shall keep the logs for a period of ninety days after the incident."
+    tgt = mk(H("1 Meetings") + p(same) + H("2 Reporting") + p(same))  # identical text in both sections
+    cr = mk(H("2 Reporting") + edit("The operator shall keep the logs for a period of ", "ninety", "sixty", " days after the incident.", 10))
+    out, rep = dm.merge(tgt, [("c.docx", cr)], True, None)
+    ch = rep["requests"][0]["changes"][0]
+    assert ch["target_section"].startswith("2 Reporting"), ch
+    assert ch["target_rule"] == "exact text match in the CR's section", ch["target_rule"]
+
+
 if __name__ == "__main__":
     n = 0
     for k, v in list(globals().items()):

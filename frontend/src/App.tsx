@@ -392,7 +392,7 @@ export default function App() {
       setReport(body);
       setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     } catch (e) {
-      setError(e instanceof Error ? `Could not ${apply ? 'apply the changes' : 'review the submitters'}: ${e.message}` : String(e));
+      setError(e instanceof Error ? `Could not ${apply ? 'apply the changes' : 'review the changes'}: ${e.message}` : String(e));
     } finally {
       setBusy(false);
     }
@@ -419,7 +419,7 @@ export default function App() {
           <p className="max-w-2xl text-lg text-muted-foreground">
             1) Upload a target document (the standard to update)
             2) Upload a zip archive of CR's
-            3) Click 'Review Submitters' and read the suggested changes
+            3) Click 'Review Changes' and read the suggested changes
             4) Click 'Apply changes and create a new draft' when you are happy with the changes.
           </p>
         </header>
@@ -451,7 +451,7 @@ export default function App() {
             <div className="flex flex-wrap gap-3">
               <Button onClick={() => run(false)} disabled={!target || !zip || busy} size="lg" variant="outline">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />}
-                Review submitters
+                Review Changes
               </Button>
               <Button
                 onClick={() => run(true)}
@@ -490,7 +490,7 @@ export default function App() {
             {busy && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                {phase === 'apply' ? 'Applying changes and building the draft' : 'Reviewing submitters'}… {elapsed}s
+                {phase === 'apply' ? 'Applying changes and building the draft' : 'Reviewing changes'}… {elapsed}s
                 {phase === 'apply' && elapsed > 10 ? ' (AI checks can take a little longer)' : ''}
               </p>
             )}
@@ -589,7 +589,7 @@ export default function App() {
                 <CardDescription>
                   {report.applied_to_draft
                     ? 'These authors are credited on the tracked changes in the draft.'
-                    : 'Preview only — nothing has been applied yet. Check the submitters, then apply.'}
+                    : 'Preview only — nothing has been applied yet. Check the changes, then apply.'}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">

@@ -90,7 +90,7 @@ export default function BuiltWithBadge() {
         aria-hidden
         style={{ width: '14px', height: 'auto', display: 'block' }}
       />
-      <span>Built with Understand Tech</span>
+      <span>Built purely with AI, no humans needed</span>
       <button
         type="button"
         onClick={dismiss}

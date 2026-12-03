@@ -1,0 +1,35 @@
+# Project rules
+
+Rules for anyone (person or AI agent) changing this project. This file is tracked in git, so it travels with every branch and clone. Read it before making a change.
+
+## Rule 1: keep HOW_IT_WORKS.md in sync
+
+Whenever a change alters how the merge solution **works**, update [HOW_IT_WORKS.md](HOW_IT_WORKS.md) in the **same change** (same commit or pull request).
+
+This covers:
+
+- section and title rules, ambiguity checks
+- matching order, thresholds and fallbacks
+- when the AI is called, what it is shown, how its answer is used, limits such as the 40-call cap and the 8-option rule
+- how tracked changes, new paragraphs, tables and diagrams are placed
+- review flags, labels and report fields
+
+It does not cover styling-only changes, refactors with identical behaviour, or test-only changes. If unsure, update the file.
+
+In the change summary, state in one line which sections of `HOW_IT_WORKS.md` were updated.
+
+### Which code belongs to which part
+
+All paths are under `backend/app/` unless noted.
+
+| Part in HOW_IT_WORKS.md | Code | What to update |
+|---|---|---|
+| Part 1: CR section and title | `docx_merge.py`: `_front_page_end`, `_heading_like`, `cr_segments`, `_target_headings`, `_section_ambiguous`, `_title_same`, `rule_ref` / `section_rule` | Part 1 and the ambiguity table |
+| Part 2: locating the paragraph | `docx_merge.py`: `_match`, `_match_in_section`, `_near_match`, `_section_window`, the main matching loop, `duplicate_candidates`. Thresholds: 80% fuzzy, 12 characters, 60% context, 50% new-text | Part 2 step table and limits |
+| Part 3: AI | `docx_merge.py`: `_ai_pick`, `_ai_place_diagram`. `ai_judge.py`: prompt, model, parsing. `routes_merge.py`: cache, 40-call cap, connection check | Part 3 |
+| Part 4: placing the change | `docx_merge.py`: `_map_edits`, `_locate`, `rebuild_paragraph`, `verify_draft`, conflict check, builders for new paragraphs, tables and diagrams | Part 4 |
+| Review output and flags | `frontend/src/App.tsx`: `SectionReview`, `AiCard`, `Change` fields, and report fields | "Why am I seeing this result?" tables, and the "where to look in the code" table if functions are renamed |
+
+### Style of HOW_IT_WORKS.md
+
+Plain English, tables for rules, function names only in the code table.

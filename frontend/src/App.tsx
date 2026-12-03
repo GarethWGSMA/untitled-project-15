@@ -417,9 +417,9 @@ export default function App() {
           </div>
           <h1>This tool uses AI to merge CR's into a draft where required</h1>
           <p className="max-w-2xl text-lg text-muted-foreground">
-            1) Upload a target document (the standard to update)<br>
-            2) Upload a zip archive of CR's<br>
-            3) Click 'Review Changes' and read the suggested changes<br>
+            1) Upload a target document (the standard to update)
+            2) Upload a zip archive of CR's
+            3) Click 'Review Changes' and read the suggested changes
             4) Click 'Apply changes and create a new draft' when you are happy with the changes.
           </p>
         </header>

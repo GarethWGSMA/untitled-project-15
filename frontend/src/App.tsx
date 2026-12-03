@@ -420,7 +420,7 @@ export default function App() {
             1) Upload a target document (the standard to update)<br/>
             2) Upload a zip archive of CR's<br/>
             3) Click 'Review Changes' and read the suggested changes<br/>
-            4) Click 'Apply changes and create a new draft' when you are happy with the changes.
+            4) If happy with the suggested changes click 'Apply changes & create draft' to create anew draft of the standard.
           </p>
         </header>
 

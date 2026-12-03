@@ -4,7 +4,7 @@ Rules for anyone (person or AI agent) changing this project. This file is tracke
 
 ## Rule 1: keep HOW_IT_WORKS.md in sync
 
-Whenever a change alters how the merge solution **works**, update [HOW_IT_WORKS.md](HOW_IT_WORKS.md) in the **same change** (same commit or pull request).
+Whenever a change alters how the merge solution **works**, update [HOW_IT_WORKS.md](frontend/HOW_IT_WORKS.md) in the **same change** (same commit or pull request).
 
 This covers:
 
@@ -33,3 +33,10 @@ All paths are under `backend/app/` unless noted.
 ### Style of HOW_IT_WORKS.md
 
 Plain English, tables for rules, function names only in the code table.
+
+## Rule 2: the app shows HOW_IT_WORKS.md directly, with no copy
+
+The file lives at `frontend/HOW_IT_WORKS.md`. It has to be inside `frontend/` because the frontend container only mounts that folder. The app imports it as raw text (`import doc from '../HOW_IT_WORKS.md?raw'` in `frontend/src/HowItWorks.tsx`) and renders it in the "How it works" panel, so the page in the app cannot drift from the file in GitHub.
+
+- Do not copy the text into the code, and do not move the file out of `frontend/`.
+- If you rename or move it, update the import, the README link and this file together.

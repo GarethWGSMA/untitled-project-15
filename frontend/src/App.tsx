@@ -10,9 +10,11 @@ import {
   Users,
   MessageSquare,
   Upload,
+  BookOpen,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { HowItWorksPanel } from '@/HowItWorks';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -342,6 +344,7 @@ function SectionReview({ report }: { report: Report }) {
 }
 
 export default function App() {
+  const [showHow, setShowHow] = useState(false);
   const [target, setTarget] = useState<File | null>(null);
   const [zip, setZip] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -401,11 +404,17 @@ export default function App() {
         aria-hidden
         className="pointer-events-none absolute -top-32 left-1/2 -z-10 h-[420px] w-[840px] -translate-x-1/2 rounded-full bg-primary/20 blur-3xl"
       />
+      <HowItWorksPanel open={showHow} onClose={() => setShowHow(false)} />
       <main className="container mx-auto max-w-4xl space-y-10 px-6 py-16 animate-fade-in">
         <header className="space-y-4">
-          <Badge variant="secondary" className="gap-1.5">
-            <FileText className="h-3 w-3" /> Change Merger AI
-          </Badge>
+          <div className="flex items-center justify-between gap-4">
+            <Badge variant="secondary" className="gap-1.5">
+              <FileText className="h-3 w-3" /> Change Merger AI
+            </Badge>
+            <Button variant="outline" size="sm" onClick={() => setShowHow(true)}>
+              <BookOpen className="mr-2 h-4 w-4" /> How it works
+            </Button>
+          </div>
           <h1>This tool uses AI to merge CR's into a draft where required</h1>
           <p className="max-w-2xl text-lg text-muted-foreground">
             Upload the target Word document and a zip of change requests. Each

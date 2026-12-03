@@ -417,10 +417,10 @@ export default function App() {
           </div>
           <h1>This tool uses AI to merge CR's into a draft where required</h1>
           <p className="max-w-2xl text-lg text-muted-foreground">
-            Upload the target Word document and a zip of change requests. Each
-            request's insertions and deletions are applied as tracked changes
-            with their original authors, and the result is saved as a new draft.
-            Your original target document is never modified.
+            1) Upload a target document (the standard to update)
+            2) Upload a zip archive of CR's
+            3) Click 'Review Submitters' and read the suggested changes
+            4) Click 'Apply changes and create a new draft' when you are happy with the changes.
           </p>
         </header>
 

@@ -2,6 +2,8 @@
 
 This page explains what the tool does with your files, step by step, and why you might see a particular result. It is written from the code in `backend/app/docx_merge.py` and `backend/app/ai_judge.py`.
 
+> **Kept up to date automatically.** Whenever the way the solution works changes, this page is updated in the same change, so it should always describe the current behaviour.
+
 ## The short version
 
 You upload a **target** `.docx` and a **zip of change requests (CRs)**. Each CR is a `.docx` with Word tracked changes. The tool copies each CR's tracked changes into a copy of the target, as tracked changes, so the draft shows who changed what.

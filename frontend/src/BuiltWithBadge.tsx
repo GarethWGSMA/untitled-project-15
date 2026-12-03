@@ -46,7 +46,7 @@ export default function BuiltWithBadge() {
 
   return (
     <a
-      href="https://understand.tech"
+      href="https://www.gsma.com"
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Built purely with AI, no humans needed"

@@ -49,8 +49,8 @@ export default function BuiltWithBadge() {
       href="https://understand.tech"
       target="_blank"
       rel="noopener noreferrer"
-      aria-label="Built with Understand Tech"
-      title="Built with Understand Tech"
+      aria-label="Built purely with AI, no humans needed"
+      title="Built purely with AI, no humans needed"
       style={{
         position: 'fixed',
         right: '12px',

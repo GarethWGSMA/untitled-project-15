@@ -420,7 +420,7 @@ export default function App() {
             Upload the target Word document and a zip of change requests. Each
             request's insertions and deletions are applied as tracked changes
             with their original authors, and the result is saved as a new draft.
-            Your original is never modified.
+            Your original target document is never modified.
           </p>
         </header>
 

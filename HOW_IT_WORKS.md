@@ -1,0 +1,211 @@
+# How Change Merger AI works
+
+This page explains what the tool does with your files, step by step, and why you might see a particular result. It is written from the code in `backend/app/docx_merge.py` and `backend/app/ai_judge.py`.
+
+## The short version
+
+You upload a **target** `.docx` and a **zip of change requests (CRs)**. Each CR is a `.docx` with Word tracked changes. The tool copies each CR's tracked changes into a copy of the target, as tracked changes, so the draft shows who changed what.
+
+There are four parts:
+
+1. Find the **section and title** each CR change belongs to.
+2. Find the **paragraph** in the target that the change edits.
+3. Ask the **AI** only when the rules cannot decide.
+4. **Place** the tracked change in the target document.
+
+**The AI never writes document text.** All inserted and deleted text comes from the CR. The AI can only choose one paragraph from a short list the code builds, or answer NONE. If no AI call was made, the review says "No AI used on this occasion".
+
+There is no database. Nothing is stored on the server. The draft and the CSVs are returned in the response.
+
+```
+CR file ─► 1. section & title ─► 2. find paragraph ─► (3. AI, only if 2 fails) ─► 4. place tracked change ─► draft
+                 │                       │                        │
+                 └─ unsure? ─► "section ambiguous" (a person decides, no AI)
+```
+
+---
+
+## Part 1: Finding the CR's section and title
+
+The tool reads the CR paragraph by paragraph and keeps track of the section it is currently in.
+
+1. **The front page is skipped.** The body starts at the first Heading-styled paragraph whose text also exists in the target. If there is none, it starts at the first tracked-inserted heading, and after that at the first page or section break. Cover text, forms and the CR's own contents list are not read as changes.
+2. **Rule 1: Heading style.** A paragraph with a Word Heading style sets the current section. The rule recorded is `Heading style`.
+3. **Rule 2: numbered heading text.** A paragraph with no Heading style also sets the section if it looks like a numbered heading: a short title with a multi-level number such as `5.2.1 Title`, with no full stop at the end and no tab after the number. The rule recorded is `Numbered heading text (no Heading style)`. A real Heading style always wins. Single-level numbers such as `5 Title` are not picked up by this rule.
+4. **Numbered body clauses are not headings.** A line like `7.3.7<tab>Text`, or one whose number is followed by a tab, is treated as a clause, not a section. The tool also checks how the target writes its own clauses.
+5. **Edits before any heading** have no section. The review shows "no heading found before this change".
+
+### The number-and-title check (section ambiguous)
+
+When the tool needs the section to place an edit (parts 2 and 3), it checks the CR's section against the target's headings:
+
+| What it finds | Result |
+|---|---|
+| The number exists in the target and the title agrees (the same, or at least 85% similar) | Trusted. The section is used. |
+| The number exists but the title is different (renamed, or renumbered by earlier insertions) | **Section ambiguous.** |
+| The number is not in the target but a heading with the same title is | **Section ambiguous** ("title-only match"). |
+| Neither the number nor the title is found | Not flagged. The search falls back to the whole document. |
+| The CR heading has no number | Not checked. There is nothing to compare. |
+
+For an ambiguous section the tool **does not guess**: the edit is not placed and the AI is not asked. It appears in **Review by section** with a red "Section ambiguous" badge, the CR's sentence and the candidate target headings ("by number" and "by title"), so a person can confirm the section.
+
+Target section numbers are worked out by counting Heading 1 to 9 paragraphs in the target, in order. If an earlier CR or the target itself has numbering that Word generates differently, the numbers can differ from what you see in Word. That is a common cause of "number and title disagree".
+
+---
+
+## Part 2: Locating the paragraph in the target
+
+For each CR paragraph that contains a change, the tool takes the paragraph's text **as it read before the change** and tries these steps in order. It stops at the first step that finds a paragraph.
+
+| Step | What it does | Rule shown in the review |
+|---|---|---|
+| 0 | **Split paragraph.** If the CR splits one target paragraph in two, the position of the earlier part is used and the other steps are skipped. | paragraph position (split paragraph) |
+| 1 | **Exact text match inside the CR's section.** Whitespace is collapsed. If the same text appears more than once, the first hit after the last matched position wins. | exact text match in the CR's section |
+| 2 | **Close match inside the CR's section.** Text of 12 or more characters, at least 80% similar. The best score wins. | close text match (at least 80% similar) in the CR's section |
+| 3 | **Exact, then close match in the whole document.** Used only when steps 1 and 2 found nothing, or the section was not usable. | … in the whole document |
+| 4 | **Section check.** If the section is ambiguous (see Part 1), the edit is queued for a person and the next steps are skipped. | section ambiguous |
+| 5 | **Section context.** In the CR's section, take the one paragraph that contains **all the deleted words**. Failing that, the most similar paragraph above 60%. | section context |
+| 6 | **"Is it really new text?" check.** Only inside a new-section block. If something in the target is at least 50% similar, the edit is not treated as new text. | (none) |
+| 7 | **AI judge** (Part 3). | AI-assisted choice among candidates |
+| 8 | **Give up.** The edit is listed as not applied, with a reason. | (none) |
+
+Points that explain many results:
+
+- **Section first.** The tool looks in the CR's own section before the rest of the document, so an identical or similar paragraph in another section does not win.
+- **Cursor.** The cursor is the last matched position. It only breaks ties between identical paragraphs and adds a +0.02 bonus to fuzzy matches after it. It does not restrict anything.
+- **Possible duplicate.** If an edit's exact text matches two or more identical paragraphs (inside the section if the match was made there), the first one is used and the change is flagged **"Possible duplicate: N identical paragraphs matched, the first was used."** Boilerplate such as "None" or "Void" often causes this. Close look-alikes that tie are not flagged.
+- **Matching uses paragraph text only.** Auto-numbering, fields and table-cell structure are not part of the text, so they can cause misses.
+- **Edits at or above about 80% similarity are placed by the rules.** The AI is not used for them.
+
+---
+
+## Part 3: When the AI is called
+
+The AI is a last resort. An edit reaches it only when **all** of these are true:
+
+1. Steps 0 to 5 above all found nothing.
+2. The CR's section is **not** ambiguous. Ambiguous sections go to a person, not the AI.
+3. The edit is not inside a new-section block, or it is but looks at least 50% similar to an existing paragraph.
+4. The AI is available and fewer than 40 AI calls have been made in this merge.
+
+### What the AI is shown
+
+The code builds a closed list of options:
+
+- **Section found, 8 or fewer paragraphs in it:** every paragraph of that section, in document order. (The labels A to H limit this to 8.)
+- **Otherwise:** the 3 most similar paragraphs (at least 30% similar). They come from the CR's section if it was found, or from the whole document if not.
+
+Each option gets a letter and shows its section heading and full text. A **NONE** option is always added. The AI also receives the CR file name, the CR's section heading, the sentence the edit sits in, and the tracked insertions and deletions.
+
+The prompt tells it to choose exactly one id, to choose NONE unless one candidate is clearly the same paragraph, and never to write or suggest document text. It replies with JSON: a choice and one or two sentences of reasoning. The model is **GPT-4.1** through the Understand Tech API (`UT_API_KEY`).
+
+### What the code does with the answer
+
+| Answer | Result |
+|---|---|
+| A valid letter | That paragraph becomes the match. The CR's own tracked text is applied there, with the same checks as any other match. Recorded as "AI-assisted choice among candidates". |
+| NONE | Not placed. Listed as not applied. |
+| A letter that was not offered | Rejected. Not placed. |
+| An error, timeout or HTTP failure | Not placed. The review says the AI was unavailable. |
+
+Every AI decision is recorded with the question, the options, the choice, the reasoning, the model and the outcome. They appear inside **Review by section**, under the clause the CR named, with the options the AI could choose from and the chosen one highlighted. **Download AI decisions (CSV)** is in the same card.
+
+### Other things to know
+
+- **Diagrams.** A new diagram that the rules cannot place triggers a separate question. The AI picks one of up to 3 target sections and the diagram goes at the end of it. The AI cannot see the image. It gets only the diagram type, the alt text and nearby text. The diagram itself is copied unchanged from the CR.
+- **Cache.** Review and Apply ask the same questions, so good answers are cached in memory (up to 200). The second run does not call the AI again. Errors are not cached. The cache is lost when the server restarts.
+- **The 40-call cap** limits cost. Edits after the cap are not placed.
+- **Not deterministic.** The same question could get a different answer on another day. A person should confirm AI choices in the review.
+- **Check the connection.** The **Check AI connection** button on the home page makes a live GPT-4.1 call and shows the latency or the error.
+
+---
+
+## Part 4: Placing the tracked change in the target
+
+Once the paragraph is known, the tool does not edit the target straight away. It works in two passes, so two CRs that edit the same paragraph never overwrite each other.
+
+### Pass 1: turn CR changes into edits on the target text
+
+1. **Read the CR paragraph as segments:** plain, deleted or inserted. Each tracked piece becomes an edit with a start and end position, the inserted or deleted text, the author, the date and a group number. Neighbouring changes, such as delete "m" and insert "M", share a group because they are one replacement.
+2. **Map the positions onto the target text.**
+   - If the CR's original paragraph text equals the target's, the positions are used as they are.
+   - If it differs slightly, the two texts are compared and an edit is accepted only when the text it deletes is identical at the mapped position.
+   - Otherwise the edit is re-anchored by context: the deleted text is searched for in the target and each hit is scored by how many characters to its left and right match the CR (at least 4). A pure insertion is searched within 40 characters of the expected spot. These edits are labelled "re-anchored by the text around it".
+   - If an edit still cannot be placed, it is skipped and listed as unapplied. **A group is all or nothing**: if one half of a replacement cannot be placed, the other half is dropped too, so you never get a new "M" next to the old "m".
+   - Text the CR author removed **without** tracking, right next to a tracked change, is also struck in the target as part of the same replacement.
+3. **Conflict check against other CRs.** Before an edit is accepted it is compared with edits already accepted for the same paragraph:
+   - An identical edit is applied once.
+   - An overlapping deletion is skipped. The earlier file wins.
+   - Two insertions at the same spot are both applied, in file name order, and flagged.
+   - An insertion already in the target from the same author with the same text is skipped as already present.
+4. **Whole-paragraph deletions.** If every character is deleted and the CR also deletes the paragraph mark, the paragraph is marked for deletion as a whole.
+5. **Result check.** When only one CR edited the paragraph, the tool simulates the result and compares it with the CR's own final wording. It drops an added leading or trailing space that the target already has, adds leftover characters next to a change as extra deletions, and reports differences it cannot repair. When several CRs edited one paragraph this check is skipped, because their combined wording cannot be compared with one CR.
+
+### Pass 2: rewrite the paragraph
+
+For each target paragraph with accepted edits:
+
+- The paragraph is flattened into characters, each with its own run formatting. Non-text items such as diagrams, fields and bookmarks are kept as opaque units.
+- Each character is tagged `plain`, `del` (inside a deleted range) or `ins` (inserted text at its position).
+- The paragraph is written back: plain groups become ordinary runs, `ins` groups become Word `w:ins` elements and `del` groups become `w:del` elements. Each tracked element gets a new unique id and carries the **CR's author and date**, so Word's review pane shows the original author, not the tool.
+- **Formatting comes from the target's neighbouring text, not from the CR.** Only bold, italic and underline are kept from the CR run, and only where the CR run itself has them.
+- An inserted diagram is copied with its supporting parts and relationship ids. A deleted diagram is wrapped in `w:del` so it appears struck.
+
+### New paragraphs, sections, tables, columns and diagrams
+
+These do not go through the paragraph rewrite. They are built separately and inserted after an anchor paragraph in the target, marked as tracked insertions, with styles taken from the target. A new section is placed by its number: before the first later sibling, or at the end of its parent, whichever applies. A column inserted by the CR into an existing table is added to the matching target table cell by cell.
+
+### After placement
+
+The tool verifies the draft: nothing existing was lost, inserted text is verbatim from the CRs, and the formatting of inserted text matches the target. Then it writes the new document part into the file, patches the relationships, content types and numbering, and adds every CR author to the people list so Word can show them.
+
+---
+
+## Why am I seeing this result?
+
+### What the review shows for each change
+
+Every change in **Review by section** shows:
+
+- **CR section … found by …:** the Part 1 rule (`Heading style` or `Numbered heading text (no Heading style)`).
+- **Target section … located by …:** the Part 2 rule, with the target heading where the edit landed.
+- A red **Possible duplicate** line, a **Section ambiguous** card, or an **AI decision** card when they apply.
+
+### Common outputs and their causes
+
+| What you see | Likely cause | What to do |
+|---|---|---|
+| **Section ambiguous** badge, edit not placed | The CR's section number exists in the target with a different title, or the number is missing and only the title matches. Usually the section was renamed, or earlier insertions shifted the numbers. | Check the candidate headings and place the edit by hand, or correct the CR heading. |
+| "Paragraph not found in target (no matching text or section)" | The text is not close enough to anything (below 80%), the deleted words are not in one paragraph of the section, and the AI was off, answered NONE, or was not asked. | Check whether the target has moved on since the CR was written. |
+| "It resembles existing paragraph … but not closely enough to match safely" | A paragraph in the target is similar but the text differs too much to match safely. It is not added as new text. | Compare the two paragraphs. The target may have changed since the CR's base version. |
+| "Text differs from target, edit skipped" | The paragraph was found but the CR's text around the change differs from the target, so the position cannot be mapped safely. | Same as above. |
+| **Possible duplicate** | Several identical paragraphs matched, for example "None" or "Void". The first was used. | Check that the right copy was edited. |
+| Change placed under a different clause than expected | The text matched a paragraph in another section because the CR's section was not found or was ambiguous, so the whole document was searched. See "… in the whole document". | Check the CR heading against the target heading. |
+| Rule says "section context" | Text matching failed, so the edit was placed by the deleted words or by similarity inside the section. | Check the placement. It is less exact than a text match. |
+| **AI decision** card, "AI chose A" | The rules failed and the AI picked from the list. | Confirm the chosen option in the review. |
+| AI chose NONE or an invalid option | None of the options was clearly right. The edit is not placed. | Place it by hand. |
+| "AI unavailable" | The AI service returned an error or timed out. | Use **Check AI connection**. Then run again. |
+| No AI decision where you expected one | A rule placed the edit first, the section was ambiguous, the edit was inside a new-section block with nothing similar, or the 40-call cap was reached. | The AI is a last resort. This is by design. |
+| An edit duplicated or skipped when two CRs touch the same paragraph | The conflict check: identical edits are applied once, overlapping deletions keep the earlier file, same-spot insertions are both applied and flagged. | Review the flagged changes. |
+| New section placed in an unexpected position | New sections are placed by number under the deepest existing parent. An Annex heading can be counted as the next section number. | Check "Added sections" in the full detail. |
+| Inserted text looks different in Word (colours) | Word shows tracked changes in the reviewer's colour. The tool keeps the target's formatting for inserted text. | Turn colours off in Word's Track Changes options. |
+| A table, diagram or field is not changed as expected | Matching uses paragraph text only. Tables are handled separately, and a new CR column is supported only when the other columns match the target table and the rows have no merged cells. | Check the Diagrams and Added sections cards. |
+
+### Known limits
+
+- Matching compares text. Auto-numbering, fields and table-cell structure are not part of the text.
+- Single-level headings (`5 Title`) are not detected by the unstyled-heading rule.
+- The whole paragraph is rebuilt, so run-level details such as run splits, proofing marks and some internal revision ids can change even where the text did not.
+- Re-anchoring by context can pick the wrong occurrence when a phrase repeats in one paragraph.
+- A tracked change already in the target is kept as an opaque element. A new CR deletion over that text is not layered correctly on top of it.
+- Close look-alike paragraphs that tie are not flagged as duplicates. Only exact duplicates are.
+
+### Where to look in the code
+
+| Topic | Where |
+|---|---|
+| Front page, headings, section rules | `_front_page_end`, `_heading_like`, `_target_headings` in `backend/app/docx_merge.py` |
+| Section check | `_section_ambiguous`, `_section_window` |
+| Paragraph search | `_match`, `_match_in_section`, `_near_match` |
+| AI step | `_ai_pick` (options) in `docx_merge.py`; prompts and the HTTP call in `backend/app/ai_judge.py`; cache in `backend/app/routes_merge.py` |
+| Placing changes | `_map_edits`, `_locate`, `rebuild_paragraph`, `verify_draft` |

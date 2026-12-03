@@ -144,6 +144,12 @@ Result: UT features work. Any call to `claude_examples.*` errors with `No AI cre
 
 ---
 
+## How it works
+
+See [How it works](HOW_IT_WORKS.md) for how the tool finds the section and paragraph, when the AI is called, how tracked changes are placed, and why you may see particular outputs and flags.
+
+---
+
 ## Project structure
 
 ```

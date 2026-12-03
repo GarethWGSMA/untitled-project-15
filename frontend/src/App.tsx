@@ -428,9 +428,7 @@ export default function App() {
           <CardHeader>
             <CardTitle>Inputs</CardTitle>
             <CardDescription>
-              All requests are analysed together first. New sections are inserted in section-number order across every
-              request, so x.x.1 always follows x.x. Edits to existing text are applied in filename order, and if two
-              requests overlap, the earlier file wins and the clash is reported.
+              
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

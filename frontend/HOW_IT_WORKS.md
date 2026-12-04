@@ -80,11 +80,12 @@ The tool reads each CR as written, so the file has to follow a few rules. If a C
 ### Good practice for CR authors
 
 1. Switch on Track Changes before editing, and keep your own name set in Word.
-2. Edit a copy of the **current** target, not an older version.
+2. Select the latest version of a standard as the target.
 3. Keep each heading's number and title exactly as in the target.
 4. Use Heading styles for headings and put each change under the heading of its own section.
 5. Make text edits in paragraphs. Avoid retyping a whole paragraph when only a few words change, because small edits match more reliably.
 6. Keep the front page separate, with a page or section break after it.
+7. Do not put CR's in a table, let simply have a section number, heading and the paragraph.
 
 ---
 

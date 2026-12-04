@@ -27,6 +27,67 @@ CR file ─► 1. section & title ─► 2. find paragraph ─► (3. AI, only i
 
 ---
 
+## What a change request (CR) must look like
+
+The tool reads each CR as written, so the file has to follow a few rules. If a CR breaks one, the change is skipped or flagged, and the review says why.
+
+### Required
+
+| Requirement | Why |
+|---|---|
+| **A `.docx` file**, inside a **`.zip`**. | Only `.docx` files in the zip are read. Other file types, `~$` temporary files and `__MACOSX` folders are ignored. A zip may hold up to 200 CRs, and each upload is limited to 100 MB. |
+| **Word Track Changes was switched on** when the edits were made. | Only tracked insertions and deletions (and tracked moves) are merged. Text changed with Track Changes off is not seen as a change. |
+| **A real author name on every tracked change.** | The author and date are copied into the draft. A change with no author shows as "Unknown". |
+| **The change sits under a heading that says which section it belongs to.** | The heading is how the tool finds the section (Part 1). A change before any heading has no section and relies on text matching alone. |
+| **Headings use a Word Heading style**, or are written as a numbered title such as `5.2.1 Meeting documents`. | A Heading style is the most reliable. An unstyled numbered title works if it is short, has a multi-level number, no full stop at the end and no tab after the number. A single-level title such as `5 Title` is not recognised. |
+| **The heading's number and title both agree with the target.** | If the number exists in the target with a different title, or only the title matches, the section is "ambiguous" and a person must decide. |
+| **The text around the change is the target's current text.** | Matching works on the paragraph as it read before the change. If the target has moved on, the paragraph may not be found. |
+| **Document body only.** | Only the main document is read. A front page is skipped (see Part 1). |
+| **Normal paragraphs for edits.** | Edits inside body paragraphs and table cells of existing tables are matched by their text. |
+
+### What a CR can include
+
+| Included | How it is handled |
+|---|---|
+| Inserted and deleted text in existing paragraphs | Merged as tracked changes with the CR's author and date. |
+| Replacements (a deletion next to an insertion) | Treated as one change. Both halves are placed, or neither. |
+| Whole deleted paragraphs | The paragraph is marked as deleted. |
+| New paragraphs and new numbered sections | Placed by section number, with the target's styles. |
+| New tables (every row tracked as inserted) | Inserted as a tracked table in the target's table style. |
+| A new column added to an existing table | Supported when the other columns match the target and the rows have no merged cells. |
+| New diagrams and pictures | Copied unchanged with their supporting parts. If the rules cannot place a new diagram, the AI picks one of up to three target sections, and the diagram goes at the end of it. |
+| Bold, italic and underline on inserted text | Kept where the CR itself has them. |
+| Several CRs that edit the same paragraph | Merged together. Edits are applied in file name order and clashes are reported (see Part 4). |
+
+### What a CR cannot include (or is not merged)
+
+| Not supported | What happens |
+|---|---|
+| Changes made with Track Changes **off** | Not seen. They are not merged. |
+| **Formatting-only** tracked changes (font, size, style, table formatting) | Reported in the review as "Formatting change not applied". The draft keeps the target's formatting. |
+| **Comments** | Listed in the report as not merged. They are not copied into the draft. |
+| Changes in **headers, footers, footnotes or endnotes** | Not read. Only the main document body is merged. |
+| Changes on the **front page** (cover, forms, the CR's own contents list) | Ignored on purpose. |
+| A change with **no section heading** above it, whose text is not found in the target | Listed as not applied. |
+| A heading whose **number and title disagree** with the target | Not placed. Shown as "Section ambiguous" for a person to confirm. |
+| Text that is **not similar enough** to any target paragraph (below 80%) | Not placed. Listed as not applied, or sent to the AI as a last resort. |
+| **Table layouts** where the section number and the change text sit in separate table columns | The section is not read from a table. Use headings in paragraphs. |
+| A **column inserted into a table with merged cells** | Not supported. |
+| Edits that rely on **auto-numbering or fields** | Matching compares text only, so numbers produced by Word, and field results, are not part of the text. |
+| A **tracked change already in the target** that a new CR deletes again | Not layered correctly. |
+| **Several CRs deleting the same text** | The earlier file wins. The later one is skipped and reported. |
+
+### Good practice for CR authors
+
+1. Switch on Track Changes before editing, and keep your own name set in Word.
+2. Edit a copy of the **current** target, not an older version.
+3. Keep each heading's number and title exactly as in the target.
+4. Use Heading styles for headings and put each change under the heading of its own section.
+5. Make text edits in paragraphs. Avoid retyping a whole paragraph when only a few words change, because small edits match more reliably.
+6. Keep the front page separate, with a page or section break after it.
+
+---
+
 ## Part 1: Finding the CR's section and title
 
 The tool reads the CR paragraph by paragraph and keeps track of the section it is currently in.

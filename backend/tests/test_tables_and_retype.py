@@ -160,8 +160,8 @@ def test_identical_paragraphs_in_the_same_section_are_flagged_as_possible_duplic
 
 
 
-def _req_row(i, t, inserted=False):
-    mark = f'<w:trPr><w:ins w:id="50" {D}/></w:trPr>' if inserted else ""
+def _req_row(i, t, inserted=False, marked=True):
+    mark = f'<w:trPr><w:ins w:id="50" {D}/></w:trPr>' if inserted and marked else ""
     def cell(txt, w):
         if not inserted:
             return _tc(p_(txt), w)
@@ -202,6 +202,20 @@ def test_inserted_row_is_reported_in_review_without_changing_anything():
     cr = docx(_tbl([_req_row("A1", "First."), _req_row("A2", "Second.", inserted=True)], [1700, 7500]))
     _, rep = dm.merge(target, [("cr.docx", cr)], apply=False)
     assert any(c["paragraph"] == "New table row" for r in rep["requests"] for c in r["changes"])
+
+
+def test_row_whose_text_is_all_tracked_but_has_no_row_marker_is_still_a_new_row():
+    """Word often tracks only the text of a new row (CR28001R02 CERTPKxy), leaving the row itself unmarked."""
+    target = docx(_tbl([_req_row("CERTPK10", "As per CERTPK9."), _req_row("CERTPK11", "The eUICC SHALL have knowledge of the CI.")], [1700, 7500]) + p_("Table 4.14.6.1"))
+    cr = docx(_tbl([_req_row("CERTPK10", "As per CERTPK9."), _req_row("CERTPK11", "The eUICC SHALL have knowledge of the CI."),
+                    _req_row("CERTPKxy", "As per CERTPK10, the SM-DP+ SHALL verify.", inserted=True, marked=False)], [1700, 7500]) + p_("Table 4.14.6.1"))
+    out, _ = dm.merge(target, [("cr.docx", cr)], apply=True)
+    root = _doc(out)
+    rows = next(root.iter(q("tbl"))).findall(q("tr"))
+    assert len(rows) == 3
+    assert [dm._cell_text(c, False) for c in rows[-1].findall(q("tc"))] == ["CERTPKxy", "As per CERTPK10, the SM-DP+ SHALL verify."]
+    assert rows[-1].find(f"{q('trPr')}/{q('ins')}") is not None, "the draft row is marked as a tracked insertion"
+    assert not any("CERTPKxy" in dm._visible_text(p) for p in root.find(q("body")).findall(q("p")))
 
 if __name__ == "__main__":
     n = 0

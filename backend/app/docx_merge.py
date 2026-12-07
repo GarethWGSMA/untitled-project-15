@@ -743,6 +743,24 @@ def _row_key(tr: etree._Element, original: bool) -> tuple[str, str]:
     return " | ".join(cells), next((c for c in cells if c), "")
 
 
+def _row_is_inserted(tr: etree._Element) -> bool:
+    """A row the CR adds: marked as an inserted row, or (as Word often writes it) every word in it is a tracked insertion
+    even though the row itself carries no marker."""
+    if tr.find(f"{q('trPr')}/{q('ins')}") is not None:
+        return True
+    paras = [p_ for p_ in tr.iter(q("p"))]
+    has_text = False
+    for p_ in paras:
+        segs = cr_segments(p_)
+        if orig_text(segs).strip():
+            return False
+        if any(sg.kind == "ins" and sg.text.strip() for sg in segs):
+            has_text = True
+        if any(sg.kind == "del" for sg in segs):
+            return False
+    return has_text
+
+
 def _plain_cells(tr: etree._Element) -> bool:
     return not any(tc.find(f"{q('tcPr')}/{q('gridSpan')}") is not None or tc.find(f"{q('tcPr')}/{q('vMerge')}") is not None
                    for tc in tr.findall(q("tc")))
@@ -761,7 +779,7 @@ def plan_row_inserts(croot: etree._Element, target_root: etree._Element) -> list
         if ct.find(f".//{q('tbl')}") is not None:
             continue
         crows = ct.findall(q("tr"))
-        ins = [r.find(f"{q('trPr')}/{q('ins')}") is not None for r in crows]
+        ins = [_row_is_inserted(r) for r in crows]
         if not any(ins) or all(ins):
             continue  # nothing inserted, or a whole new table (handled elsewhere)
         old = [r for r, i in zip(crows, ins) if not i]

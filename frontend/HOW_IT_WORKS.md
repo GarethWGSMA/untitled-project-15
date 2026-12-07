@@ -222,7 +222,7 @@ These do not go through the paragraph rewrite. They are built separately and ins
 
 ### New rows in an existing table
 
-When a CR table has tracked-inserted rows but also rows that already exist (a new requirement at the bottom of a requirements table, for example), the tool adds real rows to the target's table instead of loose paragraphs:
+When a CR table has tracked-inserted rows but also rows that already exist (a new requirement at the bottom of a requirements table, for example), the tool adds real rows to the target's table instead of loose paragraphs. A row counts as new if Word marked the row as inserted, **or** if every word in it is a tracked insertion even though the row has no marker (Word often writes new rows this way).
 
 1. The CR table's untouched rows are matched to the target tables' rows, by the whole row's text, or by the first cell (such as a requirement ID). At least 60% of them must match, and the cell counts must agree.
 2. A run of new rows goes **after the nearest matched row above it**. If the new rows open the table, they go before the first matched row below.

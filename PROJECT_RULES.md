@@ -35,6 +35,8 @@ All paths are under `backend/app/` unless noted.
 
 Plain English, tables for rules, function names only in the code table.
 
+Order: how a CR must be formatted comes first, then a plain overview, then "Why am I seeing this result?". Technical detail (Parts 1 to 4, full rule tables, known limits, code locations) goes inside `<details><summary>Title</summary>` blocks with a blank line after `</summary>` and before `</details>`. Do not nest `<details>`. They collapse on GitHub, and the app (`HowItWorks.tsx`) renders them as collapsible rows.
+
 ## Rule 2: the app shows HOW_IT_WORKS.md directly, with no copy
 
 The file lives at `frontend/HOW_IT_WORKS.md`. It has to be inside `frontend/` because the frontend container only mounts that folder. The app imports it as raw text (`import doc from '../HOW_IT_WORKS.md?raw'` in `frontend/src/HowItWorks.tsx`) and renders it in the "How it works" panel, so the page in the app cannot drift from the file in GitHub.

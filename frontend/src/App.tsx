@@ -411,9 +411,6 @@ export default function App() {
             <Badge variant="secondary" className="gap-1.5">
               <FileText className="h-3 w-3" /> Change Merger AI
             </Badge>
-            <Button variant="outline" size="sm" onClick={() => setShowHow(true)}>
-              <BookOpen className="mr-2 h-4 w-4" /> How it works
-            </Button>
           </div>
           <h1>This tool uses AI to merge CR's into a draft where required</h1>
           <p className="max-w-2xl text-lg text-muted-foreground">
@@ -424,6 +421,13 @@ export default function App() {
             Might be an idea to click 'check AI connection' below before starting to ensure it's all working.
           </p>
         </header>
+
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <Button variant="outline" size="sm" onClick={() => setShowHow(true)}>
+            <BookOpen className="mr-2 h-4 w-4" /> How it works
+          </Button>
+          explains everything!
+        </p>
 
         <Card>
           <CardHeader>

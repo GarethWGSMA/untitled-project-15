@@ -54,6 +54,7 @@ The tool reads each CR as written, so the file has to follow a few rules. If a C
 | Whole deleted paragraphs | The paragraph is marked as deleted. |
 | New paragraphs and new numbered sections | Placed by section number, with the target's styles. |
 | New tables (every row tracked as inserted) | Inserted as a tracked table in the target's table style. |
+| New rows added to an existing table | Added as real, tracked table rows. See Part 4. The CR's untouched rows must match rows in the target table, and the rows must have no merged cells. |
 | A new column added to an existing table | Supported when the other columns match the target and the rows have no merged cells. |
 | New diagrams and pictures | Copied unchanged with their supporting parts. If the rules cannot place a new diagram, the AI picks one of up to three target sections, and the diagram goes at the end of it. |
 | Bold, italic and underline on inserted text | Kept where the CR itself has them. |
@@ -218,6 +219,17 @@ For each target paragraph with accepted edits:
 ### New paragraphs, sections, tables, columns and diagrams
 
 These do not go through the paragraph rewrite. They are built separately and inserted after an anchor paragraph in the target, marked as tracked insertions, with styles taken from the target. A new section is placed by its number: before the first later sibling, or at the end of its parent, whichever applies. A column inserted by the CR into an existing table is added to the matching target table cell by cell.
+
+### New rows in an existing table
+
+When a CR table has tracked-inserted rows but also rows that already exist (a new requirement at the bottom of a requirements table, for example), the tool adds real rows to the target's table instead of loose paragraphs:
+
+1. The CR table's untouched rows are matched to the target tables' rows, by the whole row's text, or by the first cell (such as a requirement ID). At least 60% of them must match, and the cell counts must agree.
+2. A run of new rows goes **after the nearest matched row above it**. If the new rows open the table, they go before the first matched row below.
+3. Each new row copies the layout of the matched target row (cell widths, borders, shading). The cell text comes from the CR, in the target's paragraph style, as a tracked insertion with the CR's author and date.
+4. If the table has merged cells, or no rows match, the row is not recognised as part of that table and the old behaviour applies: its text is placed as new paragraphs.
+
+The review lists these as "New table row".
 
 ### After placement
 

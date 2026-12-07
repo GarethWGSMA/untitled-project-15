@@ -159,6 +159,50 @@ def test_identical_paragraphs_in_the_same_section_are_flagged_as_possible_duplic
     assert "duplicate_candidates" not in rep["requests"][0]["changes"][0]
 
 
+
+def _req_row(i, t, inserted=False):
+    mark = f'<w:trPr><w:ins w:id="50" {D}/></w:trPr>' if inserted else ""
+    def cell(txt, w):
+        if not inserted:
+            return _tc(p_(txt), w)
+        return _tc(f'<w:p><w:pPr><w:rPr><w:ins w:id="51" {D}/></w:rPr></w:pPr><w:ins w:id="52" {D}>{run(txt)}</w:ins></w:p>', w)
+    return f"<w:tr>{mark}{cell(i, 1700)}{cell(t, 7500)}</w:tr>"
+
+
+def test_inserted_row_becomes_a_real_row_in_the_existing_table():
+    target = docx(p_("4.14.6\tCertificates.") + _tbl([_req_row("CERTPK10", "As per CERTPK9."), _req_row("CERTPK11", "The eUICC SHALL have knowledge of the CI.")], [1700, 7500]) + p_("Table 4.14.6.1"))
+    cr = docx(p_("4.14.6\tCertificates.") + _tbl([_req_row("CERTPK10", "As per CERTPK9."), _req_row("CERTPK11", "The eUICC SHALL have knowledge of the CI."),
+                                                _req_row("CERTPKxy", "As per CERTPK10, the SM-DP+ SHALL verify.", inserted=True)], [1700, 7500]) + p_("Table 4.14.6.1"))
+    out, rep = dm.merge(target, [("cr.docx", cr)], apply=True)
+    root = _doc(out)
+    tbl = next(root.iter(q("tbl")))
+    rows = tbl.findall(q("tr"))
+    assert len(rows) == 3, "the new row must be inside the table"
+    last = rows[-1]
+    cells = [dm._cell_text(c, False) for c in last.findall(q("tc"))]
+    assert cells == ["CERTPKxy", "As per CERTPK10, the SM-DP+ SHALL verify."], cells
+    mk = last.find(f"{q('trPr')}/{q('ins')}")
+    assert mk is not None and mk.get(q("author")) == AUTHOR, "the row is a tracked insertion"
+    assert last.find(f".//{q('tc')}/{q('p')}/{q('ins')}") is not None, "cell text is a tracked insertion"
+    body_text = [dm._visible_text(p) for p in root.find(q("body")).findall(q("p"))]
+    assert not any("CERTPKxy" in t for t in body_text), "no loose paragraph outside the table"
+    assert rep["unapplied"] == [] if "unapplied" in rep else True
+
+
+def test_inserted_row_in_the_middle_goes_after_the_row_above_it():
+    target = docx(_tbl([_req_row("A1", "First."), _req_row("A3", "Third.")], [1700, 7500]))
+    cr = docx(_tbl([_req_row("A1", "First."), _req_row("A2", "Second.", inserted=True), _req_row("A3", "Third.")], [1700, 7500]))
+    out, _ = dm.merge(target, [("cr.docx", cr)], apply=True)
+    rows = next(_doc(out).iter(q("tbl"))).findall(q("tr"))
+    assert [dm._cell_text(r.findall(q("tc"))[0], False) for r in rows] == ["A1", "A2", "A3"]
+
+
+def test_inserted_row_is_reported_in_review_without_changing_anything():
+    target = docx(_tbl([_req_row("A1", "First.")], [1700, 7500]))
+    cr = docx(_tbl([_req_row("A1", "First."), _req_row("A2", "Second.", inserted=True)], [1700, 7500]))
+    _, rep = dm.merge(target, [("cr.docx", cr)], apply=False)
+    assert any(c["paragraph"] == "New table row" for r in rep["requests"] for c in r["changes"])
+
 if __name__ == "__main__":
     n = 0
     for k, v in list(globals().items()):

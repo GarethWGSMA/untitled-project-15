@@ -737,6 +737,77 @@ def plan_column_inserts(croot: etree._Element, target_root: etree._Element) -> l
     return plans
 
 
+def _row_key(tr: etree._Element, original: bool) -> tuple[str, str]:
+    """(whole-row text, first non-empty cell text) of a table row, normalised."""
+    cells = [_cell_text(tc, original) for tc in tr.findall(q("tc"))]
+    return " | ".join(cells), next((c for c in cells if c), "")
+
+
+def _plain_cells(tr: etree._Element) -> bool:
+    return not any(tc.find(f"{q('tcPr')}/{q('gridSpan')}") is not None or tc.find(f"{q('tcPr')}/{q('vMerge')}") is not None
+                   for tc in tr.findall(q("tc")))
+
+
+def plan_row_inserts(croot: etree._Element, target_root: etree._Element) -> list[dict]:
+    """Tracked-inserted rows in a CR table that the target already has: where each run of new rows goes.
+
+    The CR table's untouched rows are matched to the target table's rows (whole-row text, else the first cell, such as
+    a requirement ID). A run of inserted rows goes after the nearest matched row above it, or before the nearest
+    matched row below it when it opens the table. Tables with merged cells, or whose rows are not matched, are left
+    alone (the old behaviour then applies)."""
+    plans: list[dict] = []
+    target_tbls = [t for t in target_root.iter(q("tbl")) if t.find(f".//{q('tbl')}") is None]
+    for ct in croot.iter(q("tbl")):
+        if ct.find(f".//{q('tbl')}") is not None:
+            continue
+        crows = ct.findall(q("tr"))
+        ins = [r.find(f"{q('trPr')}/{q('ins')}") is not None for r in crows]
+        if not any(ins) or all(ins):
+            continue  # nothing inserted, or a whole new table (handled elsewhere)
+        old = [r for r, i in zip(crows, ins) if not i]
+        best = None
+        for tt in target_tbls:
+            trows = tt.findall(q("tr"))
+            tkeys = [_row_key(r, False) for r in trows]
+            whole = {k[0]: i for i, k in enumerate(tkeys) if k[0]}
+            first: dict[str, int] = {}
+            for i, k in enumerate(tkeys):
+                if k[1] and k[1] not in first:
+                    first[k[1]] = i
+            match: dict[int, int] = {}  # CR row index -> target row index
+            for ri, (r, is_ins) in enumerate(zip(crows, ins)):
+                if is_ins:
+                    continue
+                k = _row_key(r, True)
+                ti = whole.get(k[0]) if k[0] else None
+                if ti is None and k[1]:
+                    ti = first.get(k[1])
+                if ti is not None and len(trows[ti].findall(q("tc"))) == len(r.findall(q("tc"))):
+                    match[ri] = ti
+            score = len(match)
+            if score and score >= max(1, int(0.6 * len(old))) and (best is None or score > best[0]):
+                best = (score, tt, trows, match)
+        if best is None:
+            continue
+        _, tt, trows, match = best
+        ri = 0
+        while ri < len(crows):
+            if not ins[ri]:
+                ri += 1
+                continue
+            rj = ri
+            while rj < len(crows) and ins[rj]:
+                rj += 1
+            run = crows[ri:rj]
+            above = next((match[k] for k in range(ri - 1, -1, -1) if k in match), None)
+            below = next((match[k] for k in range(rj, len(crows)) if k in match), None)
+            ref = above if above is not None else below
+            if ref is not None and _plain_cells(trows[ref]) and all(_plain_cells(r) and len(r.findall(q("tc"))) == len(trows[ref].findall(q("tc"))) for r in run):
+                plans.append({"cr_tbl": ct, "tgt": tt, "rows": run, "ref": trows[ref], "after": above is not None, "done": False})
+            ri = rj
+    return plans
+
+
 _PPR_ORDER = ["pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers",
               "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
               "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing",
@@ -1879,6 +1950,54 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         rep.applied += 1
 
 
+    row_tail: dict[int, etree._Element] = {}
+
+    def apply_row_insert(pl: dict, name: str) -> None:
+        """Add the CR's inserted rows to the target table as real tracked rows (cells keep the target row's look)."""
+        pl["done"] = True
+        ref = pl["ref"]
+        tail = row_tail.get(id(ref)) if pl["after"] else None
+        for crow in pl["rows"]:
+            a_, d_ = next((_item_author(p_) for p_ in crow.iter(q("p")) if _visible_text(p_).strip()), ("Unknown", ""))
+            mk_cr = crow.find(f"{q('trPr')}/{q('ins')}")
+            if mk_cr is not None and mk_cr.get(q("author")):
+                a_, d_ = mk_cr.get(q("author")), mk_cr.get(q("date"), d_)
+            tr_new = etree.Element(q("tr"))
+            tpr = etree.SubElement(tr_new, q("trPr"))
+            src_pr = ref.find(q("trPr"))
+            if src_pr is not None:
+                for ch in src_pr:
+                    if etree.QName(ch).localname not in ("ins", "del", "trPrChange"):
+                        tpr.append(copy.deepcopy(ch))
+            mk = etree.SubElement(tpr, q("ins")); mk.set(q("id"), ids.next()); mk.set(q("author"), a_ or "Unknown")
+            if d_:
+                mk.set(q("date"), d_)
+            for ctc, rtc in zip(crow.findall(q("tc")), ref.findall(q("tc"))):
+                tc_new = etree.SubElement(tr_new, q("tc"))
+                sp = rtc.find(q("tcPr"))
+                tp = etree.SubElement(tc_new, q("tcPr"))
+                if sp is not None:
+                    for ch in sp:
+                        if etree.QName(ch).localname not in ("cellIns", "cellDel", "cellMerge", "tcPrChange"):
+                            tp.append(copy.deepcopy(ch))
+                anchor_p = rtc.find(q("p"))
+                if anchor_p is None:
+                    anchor_p = ref.find(f".//{q('p')}")
+                cps = [p_ for p_ in ctc.findall(q("p")) if _visible_text(p_).strip() or _has_drawing(p_)] or ctc.findall(q("p"))[:1]
+                for cp_ in cps:
+                    np_, note = build_new_paragraph(cp_, anchor_p, style_ids, style_rpr, ids, fallback_style="", facts=facts, cr_name=name, numbering=(target_numbered, cr_numbered_by.get(name, set())), dcx=dcx)
+                    if note:
+                        next(r for r in reports if r.name == name).unapplied.append(note)
+                    tc_new.append(np_)
+                if tc_new.find(q("p")) is None:
+                    tc_new.append(etree.Element(q("p")))
+            if pl["after"]:
+                (tail if tail is not None else ref).addnext(tr_new)
+                tail = tr_new
+                row_tail[id(ref)] = tr_new
+            else:
+                ref.addprevious(tr_new)
+
     def apply_column_insert(pl: dict, name: str) -> None:
         tt, c = pl["tgt"], pl["col"]
         pl["done"] = True
@@ -1969,6 +2088,11 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         cr_heading = ""
         cr_clause = ""  # latest numbered paragraph/heading, e.g. "7.3.7\tVoid." (labels the changes under it)
         col_handled: dict[int, dict] = {}
+        row_handled: dict[int, dict] = {}
+        for rpl_ in plan_row_inserts(croot, root):
+            for crow_ in rpl_["rows"]:
+                for p_ in crow_.iter(q("p")):
+                    row_handled[id(p_)] = rpl_
         if apply:
             for pl_ in plan_column_inserts(croot, root):
                 for crow_ in pl_["rows"]:
@@ -2042,6 +2166,25 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                     started = True
                 else:
                     continue  # front page: ignored completely
+
+            rpl_ = row_handled.get(id(cp))
+            if rpl_ is not None:
+                if not rpl_["done"]:
+                    rpl_["done"] = True
+                    if apply:
+                        apply_row_insert(rpl_, name)
+                    dec(name, "table row", _preview(" | ".join(_cell_text(tc_, False) for tc_ in rpl_["rows"][0].findall(q("tc")))) or "new row",
+                        "Added to the target table",
+                        f"The CR inserts {len(rpl_['rows'])} row(s) into a table the target already has. They were added as real table rows "
+                        f"{'after' if rpl_['after'] else 'before'} the row “{_preview(_row_key(rpl_['ref'], False)[0], 50)}”, as tracked insertions.")
+                vt_ = _visible_text(cp)
+                if vt_.strip():
+                    a_, d_ = _item_author(cp)
+                    authors.add(a_)
+                    rep.changes.append({"cr": name, "kind": "ins", "author": a_, "date": d_, "text": vt_,
+                                        "paragraph": "New table row", "section": cr_clause or cr_heading})
+                    rep.insertions += 1
+                continue
 
             pl_ = col_handled.get(id(cp))
             if pl_ is not None:

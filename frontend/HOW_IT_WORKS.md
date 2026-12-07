@@ -54,6 +54,7 @@ The tool reads each CR as written, so the file has to follow a few rules. If a C
 | Whole deleted paragraphs | The paragraph is marked as deleted. |
 | New paragraphs and new numbered sections | Placed by section number, with the target's styles. |
 | New tables (every row tracked as inserted) | Inserted as a tracked table in the target's table style. |
+| New paragraphs typed inside a cell of an existing table (for example a NOTE) | Added inside the matching target cell, right after the paragraph that precedes it in the CR. See Part 4. |
 | New rows added to an existing table | Added as real, tracked table rows. See Part 4. The CR's untouched rows must match rows in the target table, and the rows must have no merged cells. |
 | A new column added to an existing table | Supported when the other columns match the target and the rows have no merged cells. |
 | New diagrams and pictures | Copied unchanged with their supporting parts. If the rules cannot place a new diagram, the AI picks one of up to three target sections, and the diagram goes at the end of it. |
@@ -230,6 +231,10 @@ When a CR table has tracked-inserted rows but also rows that already exist (a ne
 4. If the table has merged cells, or no rows match, the row is not recognised as part of that table and the old behaviour applies: its text is placed as new paragraphs.
 
 The review lists these as "New table row".
+
+### New paragraphs inside an existing table cell
+
+A CR may add a paragraph, such as a NOTE, as the last paragraph of a cell in a table the target already has. The tool finds the paragraph just above it in the CR (it exists in the target), and inserts the new paragraph **inside that same target cell, straight after it**, as a tracked insertion in the cell's paragraph style. Previously new text was always placed after the whole table. If the paragraph above cannot be matched in the target, the old rules apply (Part 2 and the section rules).
 
 ### After placement
 

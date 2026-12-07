@@ -217,6 +217,42 @@ def test_row_whose_text_is_all_tracked_but_has_no_row_marker_is_still_a_new_row(
     assert rows[-1].find(f"{q('trPr')}/{q('ins')}") is not None, "the draft row is marked as a tracked insertion"
     assert not any("CERTPKxy" in dm._visible_text(p) for p in root.find(q("body")).findall(q("p")))
 
+
+def _cell_paras(root, row_id):
+    for tr in root.iter(q("tr")):
+        tcs = tr.findall(q("tc"))
+        if tcs and dm._cell_text(tcs[0], False) == row_id:
+            return [dm._visible_text(p) for p in tcs[1].findall(q("p"))]
+    return None
+
+
+def test_note_added_inside_a_table_cell_goes_in_that_cell_not_after_the_table():
+    """CR28001R02: a NOTE is typed as the last paragraph of the CERTPK10 requirement cell."""
+    last = "If any of these applicable verifications fail, the Public Key Certificate SHALL be considered as invalid."
+    note = "NOTE: More than one GSMA CI may exist. The list is provided by the GSMA."
+    def tc_t(paras, w):
+        return _tc("".join(paras), w)
+    target = docx(p_("4.14.6\tCertificates.") + _tbl([
+        f"<w:tr>{_tc(p_('CERTPK10'), 1700)}{tc_t([p_('The Public Key Certificate is valid if:'), p_(last)], 7500)}</w:tr>",
+        _req_row("CERTPK11", "The eUICC SHALL have knowledge of the CI."),
+    ], [1700, 7500]) + p_("Table 4.14.6.1"))
+    split_mark = f'<w:p><w:pPr><w:rPr><w:ins w:id="60" {D}/></w:rPr></w:pPr>{run(last)}</w:p>'
+    blank = f'<w:p><w:pPr><w:rPr><w:ins w:id="61" {D}/></w:rPr></w:pPr></w:p>'
+    note_p = f'<w:p><w:pPr/><w:ins w:id="62" {D}>{run(note)}</w:ins></w:p>'
+    cr = docx(p_("4.14.6\tCertificates.") + _tbl([
+        f"<w:tr>{_tc(p_('CERTPK10'), 1700)}{tc_t([p_('The Public Key Certificate is valid if:'), split_mark, blank, note_p], 7500)}</w:tr>",
+        _req_row("CERTPK11", "The eUICC SHALL have knowledge of the CI."),
+    ], [1700, 7500]) + p_("Table 4.14.6.1"))
+    out, rep = dm.merge(target, [("cr.docx", cr)], apply=True)
+    root = _doc(out)
+    paras = _cell_paras(root, "CERTPK10")
+    assert paras is not None and paras[-1] == note, paras
+    assert paras[-2] == last, paras
+    note_el = next(p for p in root.iter(q("p")) if dm._visible_text(p) == note)
+    assert note_el.find(f"{q('pPr')}/{q('rPr')}/{q('ins')}") is not None and note_el.find(q("ins")) is not None, "tracked insertion"
+    assert not any(note in dm._visible_text(p) for p in root.find(q("body")).findall(q("p"))), "not loose after the table"
+    assert len(next(root.iter(q("tbl"))).findall(q("tr"))) == 2
+
 if __name__ == "__main__":
     n = 0
     for k, v in list(globals().items()):

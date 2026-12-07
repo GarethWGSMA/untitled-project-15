@@ -2615,7 +2615,11 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         ai = g["after"]
         anchor = tails.get(ai)
         if anchor is None:
-            anchor = _block_anchor(tparas[ai], body_el)
+            # New paragraphs the CR adds inside a table cell go inside the matching target cell (right after the
+            # paragraph they follow), not after the whole table.
+            in_cell = (tparas[ai].getparent() is not None and etree.QName(tparas[ai].getparent()).localname == "tc"
+                       and all(k_ == "p" and el_.getparent() is not None and etree.QName(el_.getparent()).localname == "tc" for k_, el_ in g["items"]))
+            anchor = tparas[ai] if in_cell else _block_anchor(tparas[ai], body_el)
         for k, el in g["items"]:
             if k == "tbl":
                 new_el, notes = build_new_table(el, tparas[ai], style_ids, style_rpr, ids, text_width, table_style, cell_style, facts, g["cr"], (target_numbered, cr_numbered_by.get(g["cr"], set())), dcx)

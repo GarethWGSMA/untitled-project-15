@@ -93,8 +93,9 @@ Put your CRs (`.docx` files) in one `.zip`. Up to 200 CRs per zip, 100 MB per up
 
 1. It finds **which section** each change belongs to, from the CR's headings.
 2. It finds **which paragraph** in the target the change is about.
-3. If the rules cannot decide, it asks an **AI** to pick from a short list. The AI never writes document text. All inserted and deleted words come from the CR.
+3. If the rules cannot decide, it asks an **AI** to pick from a short list. The AI never writes document text. All inserted and deleted words come from the CR. The only text the tool adds itself is the history table, which is built from file names and today's date.
 4. It adds the change to the draft as a **tracked change**, with the CR author's name and date.
+5. It adds a small **history table** to the Document Management annex, listing which CR files were applied (see below).
 
 If the tool is not sure, it does not guess. It leaves the change out and tells you why in the review. If no AI call was made, the review says "No AI used on this occasion". Nothing is stored on the server. The draft and the CSVs come back in the response.
 
@@ -316,9 +317,22 @@ The review lists these as "New table row".
 
 A CR may add a paragraph, such as a NOTE, as the last paragraph of a cell in a table the target already has. The tool finds the paragraph just above it in the CR (it exists in the target), and inserts the new paragraph **inside that same target cell, straight after it**, as a tracked insertion in the cell's paragraph style. If the paragraph above cannot be matched in the target, the new paragraph is placed by the normal section rules and may land after the table.
 
+### The history table in the Document Management annex
+
+After placement, the tool adds one tracked table headed **Doc history - application of CR's** to the target's **Document Management** annex. It sits straight after the annex's last existing history table (the last table with Version and Date columns, or else the last table in the annex). The table has one header row and one row of content:
+
+| Column | What is written |
+|---|---|
+| Version | The name of the draft being created (the target's file name with `_merged_draft`, no `.docx`). |
+| Date | Today's date, for example `8 December 2026`. |
+| Additions | The file name of every CR that had at least one change applied, one per line, in file name order. |
+| Target | The file name of the target document that was uploaded. |
+
+The table copies the look of the annex's existing table: table borders, header shading and text style, and the same overall width. Only the column widths differ, because it has four columns. It is a tracked insertion by "Change Merger AI", so it can be rejected in Word. It is added only to the downloaded draft (not in a preview), and only if at least one CR was applied. If the target has no "Document Management" annex, or the annex has no table to copy, the table is not added and the review's "other things the tool added" list says why. The AI plays no part in it.
+
 ### After placement
 
-The tool verifies the draft: nothing existing was lost, inserted text is verbatim from the CRs, and the formatting of inserted text matches the target. Then it writes the new document part into the file, patches the relationships, content types and numbering, and adds every CR author to the people list so Word can show them.
+The tool verifies the draft: nothing existing was lost, inserted text is verbatim from the CRs, and the formatting of inserted text matches the target. (The history table is added after these checks, because its text comes from file names, not from a CR.) Then it writes the new document part into the file, patches the relationships, content types and numbering, and adds every CR author to the people list so Word can show them.
 
 </details>
 
@@ -332,5 +346,6 @@ The tool verifies the draft: nothing existing was lost, inserted text is verbati
 | Paragraph search | `_match`, `_match_in_section`, `_near_match` |
 | AI step | `_ai_pick` (options) in `docx_merge.py`; prompts and the HTTP call in `backend/app/ai_judge.py`; cache in `backend/app/routes_merge.py` |
 | Placing changes | `_map_edits`, `_locate`, `rebuild_paragraph`, `verify_draft` |
+| History table | `_history_template`, `add_history_table` in `docx_merge.py`; the draft title and target name are passed in from `routes_merge.py` |
 
 </details>

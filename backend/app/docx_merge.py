@@ -1632,7 +1632,8 @@ def _map_edits(edits: list[Edit], cr_text: str, t_text: str) -> tuple[list[Edit]
     return ok, bad
 
 
-def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: bool = True, judge=None) -> tuple[bytes, dict]:
+def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: bool = True, judge=None,
+          target_name: str = "", draft_title: str = "") -> tuple[bytes, dict]:
     """Return (merged docx bytes, report dict). With apply=False nothing is written (preview).
 
     `judge` (optional) is called only when the rules cannot match a CR edit to a target paragraph. It gets a
@@ -2636,6 +2637,12 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
     verification = verify_draft(root, orig_ids, cr_corpora, target_corpus, block=True)
     format_check = check_inserted_formatting(root, orig_ids, looks)
     verification["result_mismatches"] = result_mismatches
+    history = {"added": False, "reason": "not requested"}
+    if apply and draft_title:
+        applied_crs = [r.name for r in reports if r.applied]
+        history = add_history_table(root, ids, draft_title, target_name, applied_crs, datetime.now(timezone.utc))
+        if history["added"]:
+            authors_all = sorted(set(authors_all) | {HISTORY_AUTHOR})
     if apply:
         out = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as oz:
@@ -2690,6 +2697,10 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                       f"files. The copies were given new file names (prefix cr#_), new relationship ids and registered content types so they are valid in the draft. Nothing was redrawn."})
     if authors_all:
         other.append({"cr": "", "kind": "metadata", "detail": "Tracked-change authors were registered in the draft's reviewer list: " + ", ".join(authors_all) + "."})
+    if history.get("added"):
+        other.append({"cr": "", "kind": "history table", "detail": f"A tracked table \u201c{HISTORY_TITLE}\u201d was added to the Document Management annex, formatted like the annex's existing history tables. It lists the draft title, today's date, the {len(history['additions'])} change request file(s) applied (in order) and the target file name. It is built from file names and the clock only."})
+    elif apply and draft_title:
+        other.append({"cr": "", "kind": "history table", "detail": f"The \u201c{HISTORY_TITLE}\u201d table was not added: {history.get('reason', 'unknown reason')}."})
     if format_check["off_target"]:
         other.append({"cr": "", "kind": "formatting", "detail": f"{len(format_check['off_target'])} inserted run(s) use a font or size the target does not use; see the formatting check."})
     bad_ins = [x for x in verification["not_verbatim"] if x["type"] == "insertion"]
@@ -2737,6 +2748,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         "conflicts": conflicts,
         "ai_decisions": ai_decisions,
         "ambiguous_sections": ambiguous_sections,
+        "history_table": history,
         "ai_use": {"used": bool(ai_decisions), "count": len(ai_decisions),
                    "statement": "No AI used on this occasion" if not ai_decisions else
                    f"AI was used {len(ai_decisions)} time{'s' if len(ai_decisions) != 1 else ''} in this merge"},
@@ -2750,6 +2762,152 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
         },
     }
     return buf.getvalue(), report
+
+
+HISTORY_TITLE = "Doc history - application of CR's"
+HISTORY_AUTHOR = "Change Merger AI"
+HISTORY_HEADERS = ["Version", "Date", "Additions", "Target"]
+
+
+def _blk_text(el: etree._Element) -> str:
+    return "".join(t.text or "" for t in el.iter(q("t"), q("delText"))).strip()
+
+
+def _row_cells_text(tr: etree._Element) -> list[str]:
+    return [_blk_text(tc).casefold() for tc in tr.findall(q("tc"))]
+
+
+def _history_template(body: etree._Element):
+    """Find the Document Management annex and an existing table in it to copy the look from.
+    Returns (template table, block to insert after) or (None, reason)."""
+    kids = list(body)
+    heads = [i for i, k in enumerate(kids)
+             if k.tag == q("p") and "toc" not in _pstyle(k).lower()
+             and _blk_text(k).casefold() == "document management"]
+    if not heads:
+        return None, "the target has no \u201cDocument Management\u201d annex"
+    start = heads[-1]
+    annex_style = _pstyle(kids[start])
+    end = len(kids)
+    for j in range(start + 1, len(kids)):
+        k = kids[j]
+        if annex_style and k.tag == q("p") and _pstyle(k) == annex_style and _blk_text(k):
+            end = j
+            break
+    tbls = [k for k in kids[start + 1:end] if k.tag == q("tbl")]
+    hist = [t for t in tbls if (t.find(q("tr")) is not None
+            and {"version", "date"} <= set(_row_cells_text(t.find(q("tr")))))]
+    pool = hist or tbls
+    if not pool:
+        return None, "the Document Management annex has no table to copy the format from"
+    return pool[-1], None
+
+
+def add_history_table(root: etree._Element, ids: "IdAlloc", version: str, target_name: str, applied: list[str], when: datetime) -> dict:
+    """Add a tracked 'Doc history - application of CR's' table (Version, Date, Additions, Target) to the
+    Document Management annex, formatted like the annex's existing history tables. Text comes from file names
+    and the clock, never from the AI."""
+    body = root.find(q("body"))
+    if not applied:
+        return {"added": False, "reason": "no change request was applied"}
+    tmpl, why = _history_template(body)
+    if tmpl is None:
+        return {"added": False, "reason": why}
+    date = when.strftime("%Y-%m-%dT%H:%M:%SZ")
+    day = f"{when.day} {when.strftime('%B %Y')}"
+    rows_t = tmpl.findall(q("tr"))
+    head_tr = rows_t[0]
+    data_tr = next((r for r in rows_t[1:] if r.find(q("tc")) is not None), head_tr)
+
+    def tracked_par(proto_p, text: str, rpr_src) -> etree._Element:
+        p = etree.Element(q("p"))
+        ppr = copy.deepcopy(proto_p.find(q("pPr"))) if proto_p is not None and proto_p.find(q("pPr")) is not None else etree.Element(q("pPr"))
+        mark_rpr = ppr.find(q("rPr"))
+        if mark_rpr is None:
+            mark_rpr = etree.SubElement(ppr, q("rPr"))
+        for old in mark_rpr.findall(q("ins")):
+            mark_rpr.remove(old)
+        mk = etree.Element(q("ins")); mk.set(q("id"), ids.next()); mk.set(q("author"), HISTORY_AUTHOR); mk.set(q("date"), date)
+        mark_rpr.insert(0, mk)
+        p.append(ppr)
+        ins = etree.SubElement(p, q("ins")); ins.set(q("id"), ids.next()); ins.set(q("author"), HISTORY_AUTHOR); ins.set(q("date"), date)
+        r = etree.SubElement(ins, q("r"))
+        if rpr_src is not None:
+            r.append(copy.deepcopy(rpr_src))
+        t = etree.SubElement(r, q("t")); t.text = text
+        t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        return r.getparent().getparent()
+
+    def proto_of(tr):
+        tc = tr.find(q("tc"))
+        p = tc.find(q("p")) if tc is not None else None
+        rpr = None
+        if p is not None:
+            r0 = next(iter(p.iter(q("r"))), None)
+            rpr = r0.find(q("rPr")) if r0 is not None else None
+            if rpr is None:
+                rpr = p.find(f"{q('pPr')}/{q('rPr')}")
+                if rpr is not None:
+                    rpr = copy.deepcopy(rpr)
+                    for x in rpr.findall(q("ins")):
+                        rpr.remove(x)
+        return tc, p, rpr
+
+    grid_total = sum(int(c.get(q("w"), "0") or 0) for c in tmpl.findall(f"{q('tblGrid')}/{q('gridCol')}")) or 9000
+    shares = [0.27, 0.15, 0.33, 0.25]
+    cols = [max(1, int(grid_total * s_)) for s_ in shares]
+    cols[-1] += grid_total - sum(cols)
+
+    tbl = etree.Element(q("tbl"))
+    tpr = tmpl.find(q("tblPr"))
+    tbl.append(copy.deepcopy(tpr) if tpr is not None else etree.Element(q("tblPr")))
+    tw = tbl.find(q("tblPr")).find(q("tblW"))
+    if tw is not None:
+        tw.set(q("w"), str(grid_total)); tw.set(q("type"), "dxa")
+    grid = etree.SubElement(tbl, q("tblGrid"))
+    for c in cols:
+        etree.SubElement(grid, q("gridCol")).set(q("w"), str(c))
+
+    def make_row(src_tr, texts: list[list[str]], header: bool) -> etree._Element:
+        tc0, p0, rpr0 = proto_of(src_tr)
+        tr = etree.SubElement(tbl, q("tr"))
+        trpr = etree.SubElement(tr, q("trPr"))
+        if header:
+            etree.SubElement(trpr, q("tblHeader"))
+        mk = etree.SubElement(trpr, q("ins")); mk.set(q("id"), ids.next()); mk.set(q("author"), HISTORY_AUTHOR); mk.set(q("date"), date)
+        for ci, lines in enumerate(texts):
+            tc = etree.SubElement(tr, q("tc"))
+            tcpr_src = tc0.find(q("tcPr")) if tc0 is not None else None
+            tcpr = copy.deepcopy(tcpr_src) if tcpr_src is not None else etree.Element(q("tcPr"))
+            for tag in ("gridSpan", "vMerge", "hMerge", "tcBorders"):
+                for x in tcpr.findall(q(tag)):
+                    tcpr.remove(x)
+            w_ = tcpr.find(q("tcW"))
+            if w_ is None:
+                w_ = etree.Element(q("tcW")); tcpr.insert(0, w_)
+            w_.set(q("w"), str(cols[ci])); w_.set(q("type"), "dxa")
+            tc.append(tcpr)
+            for line in lines:
+                tc.append(tracked_par(p0, line, rpr0))
+        return tr
+
+    make_row(head_tr, [[h] for h in HISTORY_HEADERS], True)
+    make_row(data_tr, [[version], [day], list(applied), [target_name]], False)
+
+    # heading, copied from the annex's own sub-heading style
+    kids = list(body)
+    t_idx = kids.index(tmpl)
+    head_proto = next((k for k in reversed(kids[:t_idx]) if k.tag == q("p") and _blk_text(k)), None)
+    hp = tracked_par(head_proto, HISTORY_TITLE, None)
+    hr = hp.find(f"{q('ins')}/{q('r')}")
+    if head_proto is not None:
+        r0 = next(iter(head_proto.iter(q("r"))), None)
+        if r0 is not None and r0.find(q("rPr")) is not None:
+            hr.insert(0, copy.deepcopy(r0.find(q("rPr"))))
+    tmpl.addnext(hp)
+    hp.addnext(tbl)
+    return {"added": True, "title": HISTORY_TITLE, "version": version, "date": day, "additions": list(applied), "target": target_name}
+
 
 
 def natural_key(s: str):

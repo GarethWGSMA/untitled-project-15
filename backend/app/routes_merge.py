@@ -76,9 +76,11 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
         raise HTTPException(400, f"Could not read the zip: {exc}")
     if not crs:
         raise HTTPException(400, "No .docx change requests found in the zip")
+    stem = re.sub(r"[^\w.\- ]", "_", Path(target.filename).stem)
     try:
         merged, report = await asyncio.to_thread(
-            docx_merge.merge, tdata, crs, apply, _cached_judge)
+            docx_merge.merge, tdata, crs, apply, _cached_judge,
+            Path(target.filename).name, f"{stem}_merged_draft")
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, f"Could not merge: {exc}")
 
@@ -86,7 +88,6 @@ async def merge(target: UploadFile = File(...), requests_zip: UploadFile = File(
         return report
 
     # Nothing is stored on the server: the draft and both CSVs go straight back in the response.
-    stem = re.sub(r"[^\w.\- ]", "_", Path(target.filename).stem)
     report["filename"] = f"{stem}_merged_draft.docx"
     report["downloads"] = {
         "draft_base64": base64.b64encode(merged).decode("ascii"),

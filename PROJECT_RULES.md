@@ -27,7 +27,7 @@ All paths are under `backend/app/` unless noted.
 | Part 1: CR section and title | `docx_merge.py`: `_front_page_end`, `_heading_like`, `cr_segments`, `_target_headings`, `_section_ambiguous`, `_title_same`, `rule_ref` / `section_rule` | Part 1 and the ambiguity table |
 | Part 2: locating the paragraph | `docx_merge.py`: `_match`, `_match_in_section`, `_near_match`, `_section_window`, the main matching loop, `duplicate_candidates`. Thresholds: 80% fuzzy, 12 characters, 60% context, 50% new-text | Part 2 step table and limits |
 | Part 3: AI | `docx_merge.py`: `_ai_pick`, `_ai_place_diagram`. `ai_judge.py`: prompt, model, parsing. `routes_merge.py`: cache, 40-call cap, connection check | Part 3 |
-| Part 4: placing the change | `docx_merge.py`: `_map_edits`, `_locate`, `rebuild_paragraph`, `verify_draft`, conflict check, builders for new paragraphs, tables and diagrams | Part 4 |
+| Part 4: placing the change | `docx_merge.py`: `_map_edits`, `_locate`, `rebuild_paragraph`, `verify_draft`, conflict check, builders for new paragraphs, tables and diagrams, `add_history_table` | Part 4, including the history table |
 | What a CR must look like | `docx_merge.py`: `read_cr_zip`, `_reconcile`, `_cr_items`, `_table_is_new`, `plan_column_inserts`, `plan_row_inserts`; `routes_merge.py` upload limits | "What a change request (CR) must look like" tables |
 | Review output and flags | `frontend/src/App.tsx`: `SectionReview`, `AiCard`, `Change` fields, and report fields | "Why am I seeing this result?" tables, and the "where to look in the code" table if functions are renamed |
 

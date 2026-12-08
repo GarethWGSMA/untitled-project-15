@@ -29,6 +29,12 @@ def _changes_csv(report: dict) -> str:
         for c in r["changes"]:
             w.writerow([c["author"], c["cr"], "Insertion" if c["kind"] == "ins" else "Deletion",
                         c["date"], c["text"], c["paragraph"]])
+    h = report.get("history_table") or {}
+    if h.get("added"):  # the same table that was added to the draft's Document Management annex, at the bottom
+        w.writerow([])
+        w.writerow([h["title"]])
+        w.writerow(["Version", "Date", "Additions", "Target"])
+        w.writerow([h["version"], h["date"], "\n".join(h["additions"]), h["target"]])
     return buf.getvalue()
 
 

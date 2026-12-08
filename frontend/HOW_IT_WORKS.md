@@ -330,6 +330,8 @@ After placement, the tool adds one tracked table headed **Doc history - applicat
 
 The table copies the look of the annex's existing table: table borders, header shading and text style, and the same overall width. Only the column widths differ, because it has four columns. It is a tracked insertion by "Change Merger AI", so it can be rejected in Word. It is added only to the downloaded draft (not in a preview), and only if at least one CR was applied. If the target has no "Document Management" annex, or the annex has no table to copy, the table is not added and the review's "other things the tool added" list says why. The AI plays no part in it.
 
+The same table is also added at the bottom of the **author log (CSV)** download, after a blank row: the title, then the four column headings, then the row. The CSV has no formatting, so Additions shows one file name per line inside its cell.
+
 ### After placement
 
 The tool verifies the draft: nothing existing was lost, inserted text is verbatim from the CRs, and the formatting of inserted text matches the target. (The history table is added after these checks, because its text comes from file names, not from a CR.) Then it writes the new document part into the file, patches the relationships, content types and numbering, and adds every CR author to the people list so Word can show them.
@@ -346,6 +348,6 @@ The tool verifies the draft: nothing existing was lost, inserted text is verbati
 | Paragraph search | `_match`, `_match_in_section`, `_near_match` |
 | AI step | `_ai_pick` (options) in `docx_merge.py`; prompts and the HTTP call in `backend/app/ai_judge.py`; cache in `backend/app/routes_merge.py` |
 | Placing changes | `_map_edits`, `_locate`, `rebuild_paragraph`, `verify_draft` |
-| History table | `_history_template`, `add_history_table` in `docx_merge.py`; the draft title and target name are passed in from `routes_merge.py` |
+| History table | `_history_template`, `add_history_table` in `docx_merge.py`; the draft title and target name are passed in from `routes_merge.py`, which also appends it to the author log in `_changes_csv` |
 
 </details>

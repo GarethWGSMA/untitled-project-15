@@ -2778,13 +2778,21 @@ def _row_cells_text(tr: etree._Element) -> list[str]:
     return [_blk_text(tc).casefold() for tc in tr.findall(q("tc"))]
 
 
+_DOCMAN_HEAD = re.compile(r"^(annex\s*[a-z0-9]{0,3}\s*[:.\-\u2013\u2014]?\s*)?([0-9]+(\.[0-9]+)*\.?\s*)?[:.\-\u2013\u2014]?\s*document\s+management$", re.I)
+
+
+def _is_docman_heading(text: str) -> bool:
+    """'Document Management', 'Annex E : Document Management', 'Annex E: Document Management', 'Annex E \u2013 Document Management'."""
+    return bool(_DOCMAN_HEAD.match(re.sub(r"\s+", " ", text.replace("\u00a0", " ")).strip()))
+
+
 def _history_template(body: etree._Element):
     """Find the Document Management annex and an existing table in it to copy the look from.
     Returns (template table, block to insert after) or (None, reason)."""
     kids = list(body)
     heads = [i for i, k in enumerate(kids)
              if k.tag == q("p") and "toc" not in _pstyle(k).lower()
-             and _blk_text(k).casefold() == "document management"]
+             and _is_docman_heading(_blk_text(k))]
     if not heads:
         return None, "the target has no \u201cDocument Management\u201d annex"
     start = heads[-1]

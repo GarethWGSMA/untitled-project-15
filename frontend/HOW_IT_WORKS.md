@@ -319,7 +319,7 @@ A CR may add a paragraph, such as a NOTE, as the last paragraph of a cell in a t
 
 ### The history table in the Document Management annex
 
-After placement, the tool adds one tracked table headed **Doc history - application of CR's** to the target's **Document Management** annex. It sits straight after the annex's last existing history table (the last table with Version and Date columns, or else the last table in the annex). The table has one header row and one row of content:
+After placement, the tool adds one tracked table headed **Doc history - application of CR's** to the target's **Document Management** annex. The annex is found by its heading, which may read "Document Management" or carry an annex label, for example "Annex E : Document Management" or "Annex E - Document Management". It sits straight after the annex's last existing history table (the last table with Version and Date columns, or else the last table in the annex). The table has one header row and one row of content:
 
 | Column | What is written |
 |---|---|

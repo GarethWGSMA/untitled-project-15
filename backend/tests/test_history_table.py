@@ -100,6 +100,18 @@ def test_annex_heading_with_annex_letter_and_spaced_colon():
     assert dm._is_docman_heading("Annex E : Document Management") and not dm._is_docman_heading("Document Management Plan for the year")
 
 
+def test_any_annex_label_and_any_paragraph_style():
+    for head in ("Annex A Document Management", "Annex 12 - Document Management", "Annex AB.1: Document Management", "ANNEX Z \u2014 DOCUMENT MANAGEMENT",
+                 "Annex (Informative) : Document Management", "Document Management:"):
+        assert dm._is_docman_heading(head), head
+    for bad in ("See Annex E for Document Management", "Annex E : Document Management Plan", "Document Management Plan", "Annex E : Document History"):
+        assert not dm._is_docman_heading(bad), bad
+    body = p_("Meetings are held twice a year.") + p_("Annex Q : Document Management", "NormalParagraph") + HIST + p_("Other Information")
+    out, rep = dm.merge(docx(body), [("CR1.docx", cr("Meetings are held ", "only ", "twice a year."))], apply=True,
+                        target_name="T.docx", draft_title="T_merged_draft")
+    assert rep["history_table"]["added"], rep["history_table"]
+
+
 def test_shown_in_preview_but_not_written():
     out, rep = dm.merge(docx(TARGET_BODY), [("CR1.docx", cr("Meetings are held ", "only ", "twice a year."))], apply=False,
                         target_name="T.docx", draft_title="T_merged_draft")

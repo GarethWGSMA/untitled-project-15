@@ -2778,11 +2778,12 @@ def _row_cells_text(tr: etree._Element) -> list[str]:
     return [_blk_text(tc).casefold() for tc in tr.findall(q("tc"))]
 
 
-_DOCMAN_HEAD = re.compile(r"^(annex\s*[a-z0-9]{0,3}\s*[:.\-\u2013\u2014]?\s*)?([0-9]+(\.[0-9]+)*\.?\s*)?[:.\-\u2013\u2014]?\s*document\s+management$", re.I)
+_DOCMAN_HEAD = re.compile(r"^(annex\b.*?)?[\s:.\-\u2013\u2014]*([0-9]+(\.[0-9]+)*\.?\s*)?document\s+management[\s:.]*$", re.I)
 
 
 def _is_docman_heading(text: str) -> bool:
-    """'Document Management', 'Annex E : Document Management', 'Annex E: Document Management', 'Annex E \u2013 Document Management'."""
+    """'Document Management' on its own, or after any 'Annex <anything>' label ('Annex E : ...', 'Annex 2 - ...', 'Annex AB.1: ...').
+    Style does not matter: a heading or a plain paragraph both count."""
     return bool(_DOCMAN_HEAD.match(re.sub(r"\s+", " ", text.replace("\u00a0", " ")).strip()))
 
 
@@ -2800,7 +2801,7 @@ def _history_template(body: etree._Element):
     end = len(kids)
     for j in range(start + 1, len(kids)):
         k = kids[j]
-        if annex_style and k.tag == q("p") and _pstyle(k) == annex_style and _blk_text(k):
+        if annex_style and k.tag == q("p") and _pstyle(k) == annex_style and re.match(r"annex\b", _blk_text(k), re.I):
             end = j
             break
     tbls = [k for k in kids[start + 1:end] if k.tag == q("tbl")]

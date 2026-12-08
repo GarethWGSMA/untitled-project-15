@@ -89,10 +89,11 @@ def test_no_table_when_nothing_was_applied_or_no_annex():
     assert not rep["history_table"]["added"] and "Document Management" in rep["history_table"]["reason"]
 
 
-def test_not_added_in_preview():
+def test_shown_in_preview_but_not_written():
     out, rep = dm.merge(docx(TARGET_BODY), [("CR1.docx", cr("Meetings are held ", "only ", "twice a year."))], apply=False,
                         target_name="T.docx", draft_title="T_merged_draft")
-    assert not rep["history_table"]["added"]
+    h = rep["history_table"]
+    assert h["added"] and h["preview"] and h["additions"] == ["CR1.docx"] and h["target"] == "T.docx"
 
 
 if __name__ == "__main__":

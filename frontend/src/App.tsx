@@ -99,6 +99,7 @@ type Report = {
   section_plan: { sections: PlanItem[]; notes: string[]; errors: PlanError[]; warnings: string[] };
   added_sections: Added[];
   filename?: string;
+  history_table?: { added: boolean; preview?: boolean; reason?: string; title?: string; version?: string; date?: string; additions?: string[]; target?: string };
   downloads?: { draft_base64: string; changes_csv: string; ai_decisions_csv: string };
   applied_to_draft: boolean;
   authors: AuthorSummary[];
@@ -338,8 +339,41 @@ function SectionReview({ report }: { report: Report }) {
             </section>
           );
         })}
+        <HistorySection h={report.history_table} />
       </CardContent>
     </Card>
+  );
+}
+
+function HistorySection({ h }: { h?: Report['history_table'] }) {
+  if (!h) return null;
+  return (
+    <section className="overflow-hidden rounded-lg border border-border">
+      <h3 className="flex flex-wrap items-baseline gap-3 border-b border-border bg-muted/50 px-4 py-2 text-base font-semibold">
+        <span className="text-primary">{h.title ?? "Doc history - application of CR's"}</span>
+        <span className="text-sm font-normal text-muted-foreground">Document Management annex</span>
+        <span className="ml-auto"><Badge variant={h.added ? 'secondary' : 'destructive'}>{h.added ? (h.preview ? 'Will be added on apply' : 'Added to draft') : 'Not added'}</Badge></span>
+      </h3>
+      {h.added ? (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="bg-muted/50">
+              <tr>{['Version', 'Date', 'Additions', 'Target'].map((c) => <th key={c} className="border-b border-border px-4 py-2 font-medium">{c}</th>)}</tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="px-4 py-2.5 align-top break-words">{h.version}</td>
+                <td className="px-4 py-2.5 align-top">{h.date}</td>
+                <td className="px-4 py-2.5 align-top">{(h.additions ?? []).map((a, i) => <div key={i} className="break-words">{a}</div>)}</td>
+                <td className="px-4 py-2.5 align-top break-words">{h.target}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="px-4 py-3 text-sm text-muted-foreground">This table is not added: {h.reason ?? 'unknown reason'}.</p>
+      )}
+    </section>
   );
 }
 

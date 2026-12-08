@@ -2638,10 +2638,11 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
     format_check = check_inserted_formatting(root, orig_ids, looks)
     verification["result_mismatches"] = result_mismatches
     history = {"added": False, "reason": "not requested"}
-    if apply and draft_title:
+    if draft_title:  # also in a preview, so the review screen can show the table; the preview never writes the file
         applied_crs = [r.name for r in reports if r.applied]
         history = add_history_table(root, ids, draft_title, target_name, applied_crs, datetime.now(timezone.utc))
-        if history["added"]:
+        history["preview"] = not apply
+        if apply and history["added"]:
             authors_all = sorted(set(authors_all) | {HISTORY_AUTHOR})
     if apply:
         out = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
@@ -2697,7 +2698,7 @@ def merge(target_bytes: bytes, change_requests: list[tuple[str, bytes]], apply: 
                       f"files. The copies were given new file names (prefix cr#_), new relationship ids and registered content types so they are valid in the draft. Nothing was redrawn."})
     if authors_all:
         other.append({"cr": "", "kind": "metadata", "detail": "Tracked-change authors were registered in the draft's reviewer list: " + ", ".join(authors_all) + "."})
-    if history.get("added"):
+    if history.get("added") and apply:
         other.append({"cr": "", "kind": "history table", "detail": f"A tracked table \u201c{HISTORY_TITLE}\u201d was added to the Document Management annex, formatted like the annex's existing history tables. It lists the draft title, today's date, the {len(history['additions'])} change request file(s) applied (in order) and the target file name. It is built from file names and the clock only."})
     elif apply and draft_title:
         other.append({"cr": "", "kind": "history table", "detail": f"The \u201c{HISTORY_TITLE}\u201d table was not added: {history.get('reason', 'unknown reason')}."})

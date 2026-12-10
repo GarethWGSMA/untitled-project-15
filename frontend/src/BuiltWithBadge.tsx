@@ -14,7 +14,7 @@
  * regardless of routing.
  */
 import { useState } from 'react';
-import utLogo from './assets/ut-logo.svg';
+import utLogo from './assets/GSMA-small.svg';
 
 const DISMISS_KEY = 'ut-builder.badge-dismissed';
 
